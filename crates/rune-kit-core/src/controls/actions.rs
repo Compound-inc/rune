@@ -35,7 +35,7 @@ enum Size {
 /// What a [`Button`] draws for its label.
 enum Label {
     Text,
-    Rolling(String),
+    Rolling { key: String, draw: fn(String, String, TextStyle, Color, &Kit) -> El },
     Custom(Box<dyn FnOnce(TextStyle, Color) -> El>),
 }
 
@@ -325,7 +325,14 @@ impl Button {
     /// changes ("Import 3 items" → "Importing…") only the changed characters roll, and the
     /// button's width springs with the label on its spring. `key` must be unique in the window
     /// and stay the same between builds. The accessible label is still the text.
-    pub fn rolling(mut self, key: impl Into<String>) -> Self { self.look = Label::Rolling(key.into()); self }
+    pub fn rolling(mut self, key: impl Into<String>) -> Self {
+        // Keep the rolling text renderer out of binaries that only build ordinary buttons.
+        fn draw(key: String, label: String, font: TextStyle, ink: Color, kit: &Kit) -> El {
+            RollingText::new(key, label).font(font).color(ink).build(kit)
+        }
+        self.look = Label::Rolling { key: key.into(), draw };
+        self
+    }
     /// Draw the label with `f`, given the font and ink colour the button would set its text
     /// in: a label with styled spans, a count, or any element. The text given to
     /// [`Button::new`] stays the accessible label.
@@ -424,7 +431,7 @@ impl Button {
             e = e.hover_group_pointer();
         }
         // The label says what the icon and text inside show: they stay out of the tree.
-        let rolling = matches!(self.look, Label::Rolling(_));
+        let rolling = matches!(self.look, Label::Rolling { .. });
         if let Some(lead) = self.leading {
             e = e.child(lead.build(icon_c, rolling));
         }
@@ -448,10 +455,10 @@ impl Button {
             }
             // The button's edges spring on the label's own curve, so the padding holds while
             // the label grows or shrinks.
-            Label::Rolling(key) => {
+            Label::Rolling { key, draw } => {
                 let a11y_label = self.label.clone();
                 let e = e.motion(RollingText::SPRING).width_leads()
-                    .child(RollingText::new(key, self.label).font(font).color(ink).build(k).a11y_hidden());
+                    .child(draw(key, self.label, font, ink, k).a11y_hidden());
                 (e, a11y_label)
             }
             Label::Custom(f) => (e.child(f(font, ink).a11y_hidden()), self.label),

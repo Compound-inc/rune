@@ -1,0 +1,1 @@
+- **Buttons** let apps that only use regular labels omit the rolling text renderer from their binaries. Animated labels keep the same sizing, motion and accessibility.
