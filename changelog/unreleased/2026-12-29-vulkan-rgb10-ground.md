@@ -1,0 +1,1 @@
+- **Consistent 10-bit backgrounds on software Vulkan.** Rune draws the opaque background when a clear and a drawn rectangle can round to different RGB values, keeping the same pixels across full and partial redraws.

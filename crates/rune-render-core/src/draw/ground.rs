@@ -155,9 +155,21 @@ pub fn cleared_ground_range(
     1..range.end
 }
 
+// Lavapipe packs clears directly to UNORM10 and drops the low six bits of UNORM16
+// blend results. Keep the draw whenever the two conversions would disagree.
+#[inline]
+fn rgb10_clear_matches_draw(fill: [f32; 4]) -> bool {
+    fill[..3].iter().all(|&channel| {
+        let v = channel.clamp(0.0, 1.0);
+        let direct = (v * 1023.0).round_ties_even() as u32;
+        let blended = (v * 65535.0).round_ties_even() as u32;
+        direct == blended >> 6
+    })
+}
+
 impl Renderer {
     /// Returns `1..range.end` when this pass opens with `LoadOp::Clear` matching the prepared
-    /// full-target opaque ground rect (`instances[0]`), or `range` unchanged otherwise.
+    /// full-target opaque ground rect (`instances[0]`) and its target conversion, or `range` otherwise.
     #[inline]
     pub fn cleared_range(
         &self,
@@ -179,8 +191,15 @@ impl Renderer {
                 && tex.sample_count() == 1
                 && tex.mip_level_count() == 1,
         };
+        let software_vulkan = self.is_software_adapter
+            && rune_gpu::Instance::enabled_backend_features() == rune_gpu::Backends::VULKAN;
+        let ground = if software_vulkan && format == rune_gpu::TextureFormat::Rgb10a2Unorm {
+            self.ground.filter(|ground| rgb10_clear_matches_draw(ground.fill))
+        } else {
+            self.ground
+        };
         cleared_ground_range(
-            self.ground,
+            ground,
             self.srgb_blend,
             target,
             has_active_surfaces,

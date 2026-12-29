@@ -443,34 +443,47 @@ mod gpu_tests {
         let rgb10_fills: &[[f32; 4]] = &[
             [0.0, 1.0 / 1023.0, 1022.0 / 1023.0, 1.0],
             [0.5, 511.0 / 1023.0, 512.0 / 1023.0, 1.0],
+            [511.49 / 1023.0, 511.51 / 1023.0, 0.49 / 1023.0, 1.0],
+        ];
+        let rgb10_mixed_rounding: &[[f32; 4]] = &[
             [511.49 / 1023.0, 511.51 / 1023.0, 0.51 / 1023.0, 1.0],
+            [127.51 / 1023.0, 0.0, 1.0, 1.0],
+            [1.0, 1022.49 / 1023.0, 0.0, 1.0],
+            [0.2, 0.4, 0.6, 1.0],
         ];
         let f16_fills: &[[f32; 4]] = &[
             [1.25, -0.0625, 0.5, 1.0],
             [1.0 / 16384.0, 0.1, 0.33333334, 1.0],
+            [0.50024414, 0.5007324, 1.0004883, 1.0],
         ];
 
-        for (format, fills) in [
-            (F::Rgba8Unorm, unorm_fills),
-            (F::Bgra8Unorm, unorm_fills),
-            (F::Rgba8UnormSrgb, srgb_fills),
-            (F::Bgra8UnormSrgb, srgb_fills),
-            (F::Rgb10a2Unorm, rgb10_fills),
-            (F::Rgba16Float, f16_fills),
+        let adapter = gpu.adapter.get_info();
+        let software_vulkan = adapter.backend == rune_gpu::Backend::Vulkan && adapter.device_type == rune_gpu::DeviceType::Cpu;
+        for (format, fills, redraw) in [
+            (F::Rgba8Unorm, unorm_fills, false),
+            (F::Bgra8Unorm, unorm_fills, false),
+            (F::Rgba8UnormSrgb, srgb_fills, false),
+            (F::Bgra8UnormSrgb, srgb_fills, false),
+            (F::Rgb10a2Unorm, rgb10_fills, false),
+            (F::Rgb10a2Unorm, rgb10_mixed_rounding, software_vulkan),
+            (F::Rgba16Float, f16_fills, false),
         ] {
             let mut renderer = Renderer::new(&gpu.device, format);
             renderer.set_glyph_pack_telemetry(true);
             let probe = Offscreen::with_format(&gpu.device, size.0, size.1, format);
             for &fill in fills {
                 let root = [full_rect(size, fill)];
-                let skipped = render_pixels(&gpu, &mut renderer, &mut atlas, &root, size, format, fill);
-                assert_eq!(renderer.take_glyph_pack_stats().emitted_draws, 0, "format={format:?} fill={fill:?}");
-                assert_eq!(renderer.cleared_range(&probe.view, &rune_gpu::LoadOp::Clear(wgpu_color(fill)), format, 0..1), 1..1);
+                let matching = render_pixels(&gpu, &mut renderer, &mut atlas, &root, size, format, fill);
+                assert_eq!(renderer.take_glyph_pack_stats().emitted_draws, u64::from(redraw), "format={format:?} fill={fill:?}");
+                assert_eq!(
+                    renderer.cleared_range(&probe.view, &rune_gpu::LoadOp::Clear(wgpu_color(fill)), format, 0..1),
+                    if redraw { 0..1 } else { 1..1 },
+                );
 
                 let mismatch = if fill[0] == 0.0 { [1.0, 1.0, 1.0, 1.0] } else { [0.0, 0.0, 0.0, 1.0] };
                 let drawn = render_pixels(&gpu, &mut renderer, &mut atlas, &root, size, format, mismatch);
                 assert_eq!(renderer.take_glyph_pack_stats().emitted_draws, 1, "format={format:?} fill={fill:?}");
-                assert_eq!(skipped, drawn, "raw target-byte quantization parity failed for {format:?} fill={fill:?}");
+                assert_eq!(matching, drawn, "raw target-byte quantization parity failed for {format:?} fill={fill:?}");
             }
         }
 
