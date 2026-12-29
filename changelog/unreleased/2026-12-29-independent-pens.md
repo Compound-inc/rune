@@ -1,0 +1,1 @@
+- **Web and Windows keep simultaneous pens separate on raw input surfaces.** Each pen delivers its own position, pressure, eraser state and cancellation to `on_touch`. Ordinary controls still receive pen clicks and drags.

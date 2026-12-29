@@ -146,9 +146,8 @@ use super::*;
 /// in the view's points at `time` (seconds on a steady clock; on Web, mapped onto the runtime
 /// clock from `PointerEvent.timeStamp`).
 ///
-/// Stylus and non-touch pointer samples (`PointerKind::Pen` / `PointerKind::Mouse`, such as
-/// Windows `WM_POINTER* PT_PEN`) unify on hover/pointer routing with `touch() == false`, while
-/// direct finger touches keep `touch() == true` and scroll-panning.
+/// Stylus contacts use per-ID raw capture on elements with an `on_touch` handler.
+/// Elsewhere, pens keep hover/pointer routing and fingers keep scroll-panning.
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 #[doc(hidden)] pub fn touch_core_at(rt: &mut RuntimeCore, app: &mut dyn AppDriver, touch: &winit::event::Touch, time: f64) {
     let phase = match touch.phase {
@@ -194,7 +193,15 @@ use super::*;
         ),
     };
     let mapped = rt.map_physical_point(app, touch.location.x, touch.location.y);
-    if telemetry.kind != crate::PointerKind::Touch {
+    let raw_pen = telemetry.kind == crate::PointerKind::Pen && match phase {
+        crate::TouchPhase::Started => mapped.is_some_and(|(x, y)| {
+            !rt.gesture_chain_from(rt.raw_chain_start(x, y), |g| g.touch.is_some()).is_empty()
+        }),
+        _ => rt.pointer.touch.raw.last_window_pos(touch.id).is_some(),
+    };
+    if telemetry.kind == crate::PointerKind::Pen && !raw_pen && phase == crate::TouchPhase::Cancelled {
+        rt.with_pointer_telemetry(telemetry, |rt| rt.cancel_pointer_keep_raw_touches());
+    } else if telemetry.kind != crate::PointerKind::Touch && !raw_pen {
         let _dispatched = rt.dispatch_mapped_phased_pointer(app, phase, mapped, telemetry);
     } else {
         let _dispatched = rt.with_pointer_telemetry(telemetry, |rt| {

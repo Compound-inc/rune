@@ -230,6 +230,7 @@ struct ModifierAtoms {
     alt_graph: JsValue,
     hyper: JsValue,
     touch: JsValue,
+    pen: JsValue,
     mouse: JsValue,
 }
 
@@ -242,6 +243,7 @@ impl ModifierAtoms {
             alt_graph: JsValue::from_str("AltGraph"),
             hyper: JsValue::from_str("Hyper"),
             touch: JsValue::from_str("touch"),
+            pen: JsValue::from_str("pen"),
             mouse: JsValue::from_str("mouse"),
         }
     }
@@ -460,14 +462,17 @@ impl CanvasInputListeners {
                     }
                     let _batch = begin_batch(&core);
                     let ptype = pointer_type_js(&e);
-                    let (is_touch, is_mouse) = with_modifier_atoms(|a| (ptype == a.touch, ptype == a.mouse));
+                    let (is_touch, is_mouse, pen_contact) = with_modifier_atoms(|a| {
+                        (ptype == a.touch, ptype == a.mouse, ptype == a.pen && matches!(e.button(), 0 | 5))
+                    });
                     sync_mods(pointer_modifiers(&e, is_touch, mods.get()), &mods, emit.as_ref());
-                    active_buttons.set(mouse_buttons(&e));
+                    if !pen_contact { active_buttons.set(mouse_buttons(&e)); }
                     let raw_id = e.pointer_id();
                     let id = web_pointer_id(raw_id);
                     let device_id = DeviceId(id);
                     let scale = scale_factor(&window);
-                    if is_touch {
+                    if is_touch || pen_contact {
+                        if pressed && pen_contact { canvas.set_pointer_capture(raw_id).ok(); }
                         let pos = mouse_position_in_origin(&e, canvas_origin(&canvas)).to_physical(scale);
                         emit(WindowEvent::Touch(Touch {
                             device_id,
@@ -499,14 +504,26 @@ impl CanvasInputListeners {
             );
             move |e: PointerEvent| {
                 let _batch = begin_batch(&core);
-                let is_touch = is_touch_pointer(&e);
+                let ptype = pointer_type_js(&e);
+                let (is_touch, is_pen) = with_modifier_atoms(|a| (ptype == a.touch, ptype == a.pen));
                 sync_mods(pointer_modifiers(&e, is_touch, mods.get()), &mods, emit.as_ref());
                 let scale = scale_factor(&window);
                 let id = web_pointer_id(e.pointer_id());
                 let device_id = DeviceId(id);
                 let next_buttons = mouse_buttons(&e);
-                let prev_buttons = active_buttons.replace(next_buttons);
-                if let Some(button) = mouse_button(&e) {
+                let pen_contact = is_pen && next_buttons.bits() & 0x21 != 0;
+                // With a barrel button held, a lifted tip or eraser generates pointermove.
+                if is_pen && !pen_contact && !next_buttons.is_empty() && matches!(e.button(), 0 | 5) {
+                    active_buttons.set(next_buttons);
+                    let location = mouse_position_in_origin(&e, canvas_origin(&canvas)).to_physical(scale);
+                    emit(WindowEvent::Touch(Touch {
+                        device_id, phase: TouchPhase::Ended, location,
+                        force: Some(Force::Normalized(f64::from(e.pressure()))), id,
+                    }));
+                    return;
+                }
+                let prev_buttons = if pen_contact { next_buttons } else { active_buttons.replace(next_buttons) };
+                if let Some(button) = mouse_button(&e).filter(|_| !pen_contact) {
                     if prevent.get() {
                         e.prevent_default();
                         canvas.focus().ok();
@@ -524,7 +541,7 @@ impl CanvasInputListeners {
                 let origin = canvas_origin(&canvas);
                 for_each_pointer_move(e, |sample| {
                     let pos = mouse_position_in_origin(&sample, origin).to_physical(scale);
-                    if is_touch {
+                    if is_touch || pen_contact {
                         emit(WindowEvent::Touch(Touch {
                             device_id, phase: TouchPhase::Moved, location: pos,
                             force: Some(Force::Normalized(f64::from(sample.pressure()))), id,
@@ -539,7 +556,8 @@ impl CanvasInputListeners {
         push_ptr(&mut self.handles, "pointercancel", true, Closure::new({
             let (window, canvas, emit) = (window.clone(), canvas.clone(), Rc::clone(&emit));
             move |e: PointerEvent| {
-                if is_touch_pointer(&e) {
+                let ptype = pointer_type_js(&e);
+                if with_modifier_atoms(|a| ptype == a.touch || ptype == a.pen) {
                     let id = web_pointer_id(e.pointer_id());
                     let location = mouse_position_in_origin(&e, canvas_origin(&canvas)).to_physical(scale_factor(&window));
                     emit(WindowEvent::Touch(Touch {

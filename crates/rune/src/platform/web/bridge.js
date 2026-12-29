@@ -1059,7 +1059,15 @@ export function mount(canvas, callback, embedded, fitHeight, page, testIdAttr = 
     const recordTouchTimestamp = (phase, event) => {
         if (event.target !== canvas) return;
         const isMove = phase === TOUCH_PHASE_MOVE;
-        if (event.pointerType !== 'touch') {
+        const tipButton = event.button === 0 || event.button === 5;
+        const penContact = event.pointerType === 'pen' && (isMove
+            ? (event.buttons & 0x21) !== 0
+            : tipButton || phase === TOUCH_PHASE_CANCEL);
+        if (isMove && event.pointerType === 'pen' && !penContact && event.buttons && tipButton) {
+            pushTouchSample(event, event, TOUCH_PHASE_UP);
+            return;
+        }
+        if (event.pointerType !== 'touch' && !penContact) {
             if (isMove) {
                 const coalesced = typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : null;
                 const items = coalesced && coalesced.length > 0 ? coalesced : [event];
@@ -1076,7 +1084,7 @@ export function mount(canvas, callback, embedded, fitHeight, page, testIdAttr = 
             return;
         }
         // winit routes chorded pointermove (button !== -1) as a button press, not a touch move.
-        if (isMove && typeof event.button === 'number' && event.button !== -1) return;
+        if (isMove && !penContact && typeof event.button === 'number' && event.button !== -1) return;
         const coalesced = isMove && typeof event.getCoalescedEvents === 'function' ? event.getCoalescedEvents() : null;
         if (coalesced && coalesced.length > 0) {
             for (let i = 0; i < coalesced.length; i++) {
@@ -2434,16 +2442,19 @@ export function mount(canvas, callback, embedded, fitHeight, page, testIdAttr = 
     listen(a11y, 'auxclick', event => {
         if (h.autoscroll || (event.button === 1 && h.suppressMiddlePaste)) event.preventDefault();
     }, { capture: true });
-    // winit's web backend ignores pointercancel for mouse/pen and does not listen to
-    // lostpointercapture; forward non-touch cancellations so held presses and drags never stick.
+    // Rune-window handles contact cancellation by ID. A global cancel would drop other pens.
     listen(canvas, 'pointercancel', event => {
-        if (event.pointerType !== 'touch') {
+        if (event.pointerType !== 'touch' && event.pointerType !== 'pen') {
             if (sendFast) sendFast(FAST_POINTER_CANCEL, 0, 0, 0);
             else send({ kind: 'pointer_cancel', lost_capture: false });
         }
     }, { passive: true });
     listen(canvas, 'lostpointercapture', event => {
-        if (event.pointerType !== 'touch') {
+        if (event.pointerType === 'pen') {
+            if (h.activePointerIds.has(event.pointerId)) {
+                canvas.dispatchEvent(new PointerEvent('pointercancel', event));
+            }
+        } else if (event.pointerType !== 'touch') {
             if (sendFast) sendFast(FAST_POINTER_CANCEL, 1, 0, 0);
             else send({ kind: 'pointer_cancel', lost_capture: true });
         }

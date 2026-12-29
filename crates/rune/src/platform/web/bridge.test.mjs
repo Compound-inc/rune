@@ -8364,7 +8364,7 @@ test('takePointerTelemetry and takeTouchTelemetry capture W3C Pointer Events Lev
             buttons: 3,
             timeStamp: 100,
         });
-        assert.equal(bridge.takePointerTelemetry(h, false, out), true);
+        assert.equal(bridge.takeTouchTelemetry(h, 14, out, 1), 100);
         assert.equal(out[0], 2); // pen
         assert.equal(out[1], 14);
         assert.equal(out[2], 0.625);
@@ -8390,14 +8390,29 @@ test('takePointerTelemetry and takeTouchTelemetry capture W3C Pointer Events Lev
                 { pressure: 0.8, tiltX: 18, tiltY: 9, twist: 20, width: 3, height: 3, tangentialPressure: -0.5 },
             ],
         });
-        assert.equal(bridge.takePointerTelemetry(h, true, out), true);
+        assert.equal(bridge.takeTouchTelemetry(h, 14, out, 2), 120);
         assert.equal(out[2], 0.4);
         assert.ok(Number.isNaN(out[8]), 'zero tangentialPressure omitted');
         assert.equal(out[9], 1); // eraser
-        assert.equal(bridge.takePointerTelemetry(h, true, out), true);
+        assert.equal(bridge.takeTouchTelemetry(h, 14, out, 2), 120);
         assert.equal(out[2], 0.8);
         assert.equal(out[8], -0.5);
         assert.equal(out[9], 1);
+
+        // Releasing an eraser with the barrel held sends a move, not pointerup.
+        win.dispatchEvent({
+            type: 'pointermove', target: canvas, pointerType: 'pen', pointerId: 14,
+            button: 5, buttons: 2, pressure: 0, timeStamp: 125,
+        });
+        assert.equal(bridge.takeTouchTelemetry(h, 14, out, 3), 125);
+
+        // A hovering stylus still uses the cursor channel.
+        win.dispatchEvent({
+            type: 'pointermove', target: canvas, pointerType: 'pen', pointerId: 17,
+            button: -1, buttons: 0, pressure: 0, timeStamp: 130,
+        });
+        assert.equal(bridge.takePointerTelemetry(h, true, out), true);
+        assert.deepEqual(Array.from(out.slice(0, 3)), [2, 17, 0]);
 
         // Mouse reports kind 0 with NaN synthetic pressure and contact size.
         win.dispatchEvent({
@@ -12789,6 +12804,10 @@ test('typed fastCallback routes all 10 non-text tags without JSON, preserves 9-b
         assert.deepEqual(fastEvents.pop(), [2, 0, 0, 0]);
         canvas.dispatchEvent({ type: 'lostpointercapture', pointerType: 'mouse' });
         assert.deepEqual(fastEvents.pop(), [2, 1, 0, 0]);
+        const sent = fastEvents.length;
+        canvas.dispatchEvent({ type: 'pointercancel', pointerType: 'pen', pointerId: 12 });
+        canvas.dispatchEvent({ type: 'lostpointercapture', pointerType: 'pen', pointerId: 12 });
+        assert.equal(fastEvents.length, sent, 'a single pen cannot cancel all contacts');
 
         // Tag 3 (FAST_A11Y_SETTLE) & Tag 4 (FAST_A11Y_IDLE).
         bridge.scheduleA11y(h, 42, 150);

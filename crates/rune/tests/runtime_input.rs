@@ -563,6 +563,9 @@ pub mod runtime {
             mod map_tests;
             #[path = "input/pointer/modified_press_tests.rs"]
             mod modified_press_tests;
+            #[cfg(not(any(target_os = "ios", target_os = "android")))]
+            #[path = "input/pointer/pen_tests.rs"]
+            mod pen_tests;
             #[path = "input/pointer/pressing_change_tests.rs"]
             mod pressing_change_tests;
             #[path = "input/pointer/telemetry_tests.rs"]
