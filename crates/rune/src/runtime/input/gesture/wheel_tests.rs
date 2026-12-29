@@ -426,10 +426,18 @@ fn forward_wheel_to_edge_reversal_and_prior_vertical_run_switch() {
     });
     sw.frame(0.12); // > WHEEL_IDLE (0.1), < RUN_IDLE (0.5), mid-glide, same (x, y) within RUN_SLOP
     let before = offset_y(&sw, "root/transcript");
+    assert!(before > 0.0 && before < 500.0, "transcript must be mid-glide");
+    assert!(sw.scroll.scrolls.values().any(|st| st.glide().is_some()));
     sw.wheel_event(WheelEvent::new(0.0, -25.0).at(30.0, 100.0));
-    let still_gliding = sw.frame(DT);
-    assert!(!still_gliding, "direct forwarded delta must interrupt programmatic glide");
-    assert!((offset_y(&sw, "root/transcript") - (before + 25.0)).abs() < 1e-2);
+    sw.frame(DT);
+    // Frame activity can include pixel snapping after the scroll has already stopped.
+    assert!(!sw.core().has_active_scroll_coast(), "direct forwarded delta must interrupt programmatic glide");
+    let after = offset_y(&sw, "root/transcript");
+    assert!((after - (before + 25.0)).abs() < 1e-2);
+    assert_eq!(offset_y(&sw, "root/rail_list"), 10.0);
+    settle_frames(&mut sw, 120);
+    assert!(!sw.animating(), "runtime must settle after the interruption");
+    assert_eq!(offset_y(&sw, "root/transcript"), after, "interrupted glide must not resume");
     assert_eq!(offset_y(&sw, "root/rail_list"), 10.0);
 }
 
