@@ -1,0 +1,1 @@
+- Mouse presses during `Tx::fling` and `Tx::fling_with` hold the last painted position without extra frames or subpixel drift. Overscrolled axes still spring back. Releasing `stick_bottom` during a glide to the end also holds the last position.

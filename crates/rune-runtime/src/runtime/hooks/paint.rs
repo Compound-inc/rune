@@ -50,7 +50,7 @@ pub use slot_ops::{
     last_frame_paint_passes, note_atlas_miss_glyphs, note_commit_delta,
     on_animated_images_paused_changed, on_identity_nodes_gen, paint_keep_stats,
     record_pixels_build_skip, record_quiet_idle_skip, record_quiet_loop_skip,
-    record_shape_splice_skip, record_tooltip_overlay_skip, refresh_keep_images_and_clear_hold,
+    pause_rigid, record_shape_splice_skip, record_tooltip_overlay_skip, refresh_keep_images_and_clear_hold,
     register_slot_ops, register_slot_ops_bootstrap, remap_pixel_probes, set_frame_candidates, set_idle_stamp,
     set_keep_off_once, set_last_build_landed_entrance, settle_rigid, snap_rigid, snap_rigid_x,
     snap_rigid_y,

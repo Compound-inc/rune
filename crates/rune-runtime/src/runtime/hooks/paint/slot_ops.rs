@@ -72,6 +72,7 @@ pub struct PaintSlotHooks {
     #[doc(hidden)] pub snap_rigid: fn(&mut PaintState, NodeId),
     #[doc(hidden)] pub snap_rigid_x: fn(&mut PaintState, NodeId),
     #[doc(hidden)] pub snap_rigid_y: fn(&mut PaintState, NodeId),
+    #[doc(hidden)] pub pause_rigid: fn(&mut PaintState, NodeId, usize),
     #[doc(hidden)] pub settle_rigid: fn(&mut PaintState, NodeId),
     #[doc(hidden)] pub idle_fast_base_eligible: fn(&PaintState, bool) -> bool,
     #[doc(hidden)] pub clear_last_idle_quiet_skip_and_has_stamp: fn(&mut PaintState) -> bool,
@@ -130,6 +131,7 @@ pub const DEFAULT_PAINT_SLOT_HOOKS: PaintSlotHooks = PaintSlotHooks {
     snap_rigid: |_, _| {},
     snap_rigid_x: |_, _| {},
     snap_rigid_y: |_, _| {},
+    pause_rigid: |_, _, _| {},
     settle_rigid: |_, _| {},
     idle_fast_base_eligible: |_, _| true,
     clear_last_idle_quiet_skip_and_has_stamp: |_| false,
@@ -218,6 +220,7 @@ fn slot_ops() -> &'static PaintSlotHooks {
 #[inline] #[doc(hidden)] pub fn snap_rigid(ps: &mut PaintState, id: NodeId) { if ps.pixel_snap.as_slot().is_some() { (slot_ops().snap_rigid)(ps, id); } }
 #[inline] #[doc(hidden)] pub fn snap_rigid_x(ps: &mut PaintState, id: NodeId) { if ps.pixel_snap.as_slot().is_some() { (slot_ops().snap_rigid_x)(ps, id); } }
 #[inline] #[doc(hidden)] pub fn snap_rigid_y(ps: &mut PaintState, id: NodeId) { if ps.pixel_snap.as_slot().is_some() { (slot_ops().snap_rigid_y)(ps, id); } }
+#[inline] #[doc(hidden)] pub fn pause_rigid(ps: &mut PaintState, id: NodeId, axis: usize) { if ps.pixel_snap.as_slot().is_some() { (slot_ops().pause_rigid)(ps, id, axis); } }
 #[inline] #[doc(hidden)] pub fn settle_rigid(ps: &mut PaintState, id: NodeId) { if ps.pixel_snap.as_slot().is_some() { (slot_ops().settle_rigid)(ps, id); } }
 #[inline] #[doc(hidden)] pub fn idle_fast_base_eligible(ps: &PaintState, interaction_clean: bool) -> bool { ps.fast.as_slot().is_none() || (slot_ops().idle_fast_base_eligible)(ps, interaction_clean) }
 #[inline] #[doc(hidden)] pub fn clear_last_idle_quiet_skip_and_has_stamp(ps: &mut PaintState) -> bool { ps.fast.as_slot().is_some() && (slot_ops().clear_last_idle_quiet_skip_and_has_stamp)(ps) }

@@ -49,7 +49,12 @@ impl RuntimeCore {
             let Some(i) = self.scroll_viewport_on(key, false, true) else { continue };
             if !self.tree.node(i).scroll.is_some_and(|s| s.stick_bottom) { continue; }
             let id = self.tree.node(i).id;
-            if let Some(st) = self.scroll.scrolls.get_mut(&id) { st.release_pin(); }
+            if let Some(st) = self.scroll.scrolls.get_mut(&id) {
+                if matches!(st.mode, ScrollMode::Glide { to: GlideTo::Bottom, .. }) {
+                    crate::runtime::hooks::paint::pause_rigid(&mut self.paint, id, 1);
+                }
+                st.release_pin();
+            }
             self.scroll.requests.step(requests::Event::ReleasePin { viewport: self.tree.node(i).path.as_str() });
             if !released.contains(&id) { released.push(id); }
         }

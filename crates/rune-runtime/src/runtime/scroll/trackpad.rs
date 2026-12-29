@@ -499,22 +499,22 @@ impl RuntimeCore {
                         crate::runtime::hooks::paint::settle_rigid(&mut self.paint, id);
                     }
                 }
-                let mut settled_ids = Vec::new();
+                // A mouse press stops an in-bounds fling immediately. Leave any
+                // rebound or independent animation on the other axis alone.
                 for (&id, st) in &mut self.scroll.scrolls {
-                    let mut settled = false;
                     if st.coast_elastic[0] {
                         st.x.motion = XMotion::Rest;
                         st.coast_decel[0] = 0.0;
                         if st.x.offset >= 0.0 && st.x.offset <= st.x.max {
                             st.coast_elastic[0] = false;
                             st.coast_keep_reduced[0] = false;
-                            settled = true;
+                            crate::runtime::hooks::paint::pause_rigid(&mut self.paint, id, 0);
                         }
                     } else if st.fling_snap[0] {
                         st.fling_snap[0] = false;
                         if matches!(st.x.motion, XMotion::Glide { snap: true, .. }) {
                             st.x.motion = XMotion::Rest;
-                            settled = true;
+                            crate::runtime::hooks::paint::pause_rigid(&mut self.paint, id, 0);
                         }
                     }
                     if st.coast_elastic[1] {
@@ -523,22 +523,14 @@ impl RuntimeCore {
                         if st.offset >= 0.0 && st.offset <= st.max {
                             st.coast_elastic[1] = false;
                             st.coast_keep_reduced[1] = false;
-                            settled = true;
+                            crate::runtime::hooks::paint::pause_rigid(&mut self.paint, id, 1);
                         }
                     } else if st.fling_snap[1] {
                         st.fling_snap[1] = false;
                         if matches!(st.mode, ScrollMode::Glide { to: GlideTo::Snap(_), .. }) {
                             st.halt();
-                            settled = true;
+                            crate::runtime::hooks::paint::pause_rigid(&mut self.paint, id, 1);
                         }
-                    }
-                    if settled {
-                        settled_ids.push(id);
-                    }
-                }
-                if self.paint.pixel_snap.as_slot().is_some() {
-                    for id in settled_ids {
-                        crate::runtime::hooks::paint::settle_rigid(&mut self.paint, id);
                     }
                 }
             }

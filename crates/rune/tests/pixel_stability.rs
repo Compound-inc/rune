@@ -731,19 +731,29 @@ fn held_short_stack_is_pixel_snapped_at_rest() {
 fn fling_touch_landing_motion_gate() {
     use rune::{ScrollFling, TouchPhase};
 
-    fn run(scale: f32, hz: f64) -> Run<()> {
-        fn view(_: &(), _: &mut Cx<()>) -> El {
+    fn run(scale: f32, hz: f64, follow: bool) -> Run<bool> {
+        fn view(follow: &bool, _: &mut Cx<bool>) -> El {
+            let board = col().key("board").size(200.0, 200.0);
+            let (board, side) = if *follow {
+                (board.scroll(ScrollSpec::stick_bottom()), 222.0)
+            } else {
+                (board.scroll_xy(), 640.0)
+            };
             col().size(200.0, 200.0)
-                .child(col().key("board").size(200.0, 200.0).scroll_xy().child(
-                    col().size(640.0, 640.0).child(
+                .child(board.child(
+                    col().size(side, side).child(
                         col().key("mark").size(24.0, 24.0).absolute(172.0, 172.0)
                             .fill(Color::WHITE).child(text("A").key("glyph").color(Color::BLACK)),
                     ),
                 ))
                 .child(text("Fixed").key("anchor").absolute(2.0, 2.0))
         }
-        let mut rt = Runtime::new((), view, (200.0, 200.0), Env::new(true, scale));
+        let mut rt = Runtime::new(follow, view, (200.0, 200.0), Env::new(true, scale));
         rt.set_paint_keep_strict(true);
+        if follow {
+            rt.frame(0.0);
+            rt.update(|_, tx| tx.scroll_to_instant("board", 0.0, 0.0));
+        }
         let mut run = Run::new(rt, hz);
         run.idle(0.2);
         run.step();
@@ -758,7 +768,7 @@ fn fling_touch_landing_motion_gate() {
                 ("slow", [0.0, -5.0], 10.0, 0.5),
             ] {
                 cells.push((format!("scroll-landing/{label}/scale-{scale}/{hz}hz"), Box::new(move || {
-                    let mut r = run(scale, hz);
+                    let mut r = run(scale, hz, false);
                     r.act("fling", |rt| rt.update(|_, tx| {
                         tx.fling_with("board", velocity, ScrollFling::deceleration(decel));
                     }));
@@ -770,11 +780,41 @@ fn fling_touch_landing_motion_gate() {
                     r.rec
                 })));
             }
+            for release in [false, true] {
+                let label = if release { "release" } else { "press" };
+                cells.push((format!("scroll-landing/{label}/scale-{scale}/{hz}hz"), Box::new(move || {
+                    let mut r = run(scale, hz, release);
+                    r.rt.set_font_smoothing(rune::FontSmoothing::WindfoilChromium);
+                    r.rt.text.atlas.outlines.set_support(rune::text::outline::Support::Drawn);
+                    r.step();
+                    r.act("start", |rt| rt.update(|_, tx| {
+                        if release { tx.scroll_to_bottom("board"); }
+                        else { tx.fling("board", [-123.0, -137.0]); }
+                    }));
+                    r.step_n(3);
+                    let mid = r.rt.scroll_offset_f64("board").unwrap();
+                    let moving = if release { mid.1 > 0.0 && mid.1 < 22.0 } else { mid.0 > 1.0 && mid.1 > 1.0 };
+                    r.assert_invariant("board", moving, "viewport must be moving");
+                    let stopped = rect_for_fill(&r.rt);
+                    r.act(label, |rt| {
+                        if release { rt.update_if(|_, tx| { tx.release_stick_bottom("board"); false }); }
+                        else { rt.pointer_down(100.0, 100.0); }
+                    });
+                    r.quiet();
+                    for _ in 0..16 {
+                        let quiet = !r.rt.animating() && r.rt.scroll_offset_f64("board") == Some(mid);
+                        r.assert_invariant("board", quiet, "interrupted viewport still animating or moving");
+                        r.assert_invariant("mark", rect_for_fill(&r.rt) == stopped, "marker moved after interruption");
+                        r.step();
+                    }
+                    r.rec
+                })));
+            }
             for (axis, horizontal) in [("x", true), ("y", false)] {
                 for speed in [220.0, 253.0] {
                     let name = format!("scroll-landing/{axis}/{speed}/scale-{scale}/{hz}hz");
                     cells.push((name, Box::new(move || {
-                        let mut r = run(scale, hz);
+                        let mut r = run(scale, hz, false);
                         let pos = |t: f64| {
                             let along = 160.0 - speed * t as f32;
                             if horizontal { (along, 100.0) } else { (100.0, along) }

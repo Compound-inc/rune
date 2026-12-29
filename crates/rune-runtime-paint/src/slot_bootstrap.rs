@@ -343,6 +343,12 @@ fn snap_rigid_y(ps: &mut PaintState, id: NodeId) {
     }
 }
 
+fn pause_rigid(ps: &mut PaintState, id: NodeId, axis: usize) {
+    if let Some(snap) = ps.pixel_snap.get_mut() {
+        snap.pause_rigid(id, axis);
+    }
+}
+
 fn settle_rigid(ps: &mut PaintState, id: NodeId) {
     if let Some(snap) = ps.pixel_snap.get_mut() {
         snap.settle_rigid(id);
@@ -517,6 +523,7 @@ static IN_CRATE_SLOT_HOOKS: PaintSlotHooks = PaintSlotHooks {
     snap_rigid,
     snap_rigid_x,
     snap_rigid_y,
+    pause_rigid,
     settle_rigid,
     idle_fast_base_eligible,
     clear_last_idle_quiet_skip_and_has_stamp,

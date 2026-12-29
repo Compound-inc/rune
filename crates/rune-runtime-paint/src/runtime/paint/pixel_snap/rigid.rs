@@ -3,7 +3,7 @@
 //! resting integer correction over the first device pixel, glide at exact continuous `f32`
 //! while moving (shared uniformly across boxes, borders, icons, shapes, and text so siblings
 //! never desync by 1 px), and smoothstep-ease back onto `round(rigid)` over [`RIGID_SETTLE`]
-//! once motion settles.
+//! once motion settles. An interrupted fling keeps its last subpixel correction until motion resumes.
 
 #[doc(hidden)] pub mod scroll;
 
@@ -24,6 +24,8 @@ const RIGID_RELEASE_PX: f32 = 1.0;
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum RigidPhase {
     Rest,
+    /// Keep the last drawn correction without requesting another paint.
+    Paused,
     Moving {
         /// Correction active when motion began (or when `to_corr` last changed).
         from_corr: f32,
@@ -103,7 +105,21 @@ enum RigidPhase {
     last_raw_prev: [f32; 2],
 }
 
+impl RigidPhase {
+    fn active(&self) -> bool {
+        matches!(self, Self::Moving { .. } | Self::Settling { .. })
+    }
+}
+
 impl RigidTrack {
+    fn active(&self) -> bool {
+        self.phase.iter().any(RigidPhase::active)
+    }
+
+    fn active_or_snapped(&self) -> bool {
+        self.snapped[0] || self.snapped[1] || self.active()
+    }
+
     #[inline]
     fn clear_direct_pan(&mut self) {
         self.direct = DirectPanState::IDLE;
@@ -351,7 +367,7 @@ impl Glides {
                     }
                 };
                 let (from_corr, to_corr, travel, release_px, next_carry) = match tr.phase[a] {
-                    RigidPhase::Rest | RigidPhase::Settling { .. } => {
+                    RigidPhase::Rest | RigidPhase::Paused | RigidPhase::Settling { .. } => {
                         let fc = tr.corr[a];
                         let tc = if hold_corr[a] { target_corr[a].unwrap_or(fc) } else { 0.0 };
                         let span = target_span_for(fc, tc);
@@ -399,7 +415,12 @@ impl Glides {
                 }
             } else {
                 match tr.phase[a] {
-                    RigidPhase::Rest => {
+                    RigidPhase::Paused if delta <= RIGID_EPS => {
+                        out_corr[a] = tr.corr[a];
+                        gliding[a] = true;
+                    }
+                    RigidPhase::Rest | RigidPhase::Paused => {
+                        tr.phase[a] = RigidPhase::Rest;
                         tr.corr[a] = rc;
                     }
                     RigidPhase::Moving { held, target, .. } => {
@@ -434,6 +455,17 @@ impl Glides {
             }
         }
         (out_corr, gliding)
+    }
+
+    /// An explicit interruption must keep the last painted coordinate. Snapping
+    /// here would shift a stationary glyph, and easing would request more frames.
+    pub(crate) fn pause_rigid(&mut self, id: NodeId, axis: usize) {
+        if let Some(tr) = self.rigid_tracks.get_mut(&id)
+            && tr.phase[axis].active()
+        {
+            tr.phase[axis] = RigidPhase::Paused;
+            tr.clear_direct_pan_axis(axis);
+        }
     }
 
     /// Transitions `id`'s active rigid glide into smooth `RIGID_SETTLE` easing toward
@@ -507,7 +539,7 @@ impl Glides {
                 Some((true, held && !carry, target.map(|y| y - outer)))
             }
             RigidPhase::Settling { .. } => Some((false, false, None)),
-            RigidPhase::Rest => None,
+            RigidPhase::Rest | RigidPhase::Paused => None,
         }
     }
 
@@ -638,7 +670,7 @@ impl Glides {
         }
     }
 
-    /// Whether `id` currently has a recorded rigid-glide track (resting, moving, or settling).
+    /// Whether `id` currently has a recorded rigid-glide track (resting, paused, moving, or settling).
     #[inline]
     #[doc(hidden)] pub fn has_rigid_track(&self, id: NodeId) -> bool {
         self.rigid_tracks.contains_key(&id)
@@ -647,9 +679,7 @@ impl Glides {
     /// Whether `id` currently has an active moving or settling rigid-glide track on either axis.
     #[inline]
     #[doc(hidden)] pub fn has_active_rigid(&self, id: NodeId) -> bool {
-        self.rigid_tracks
-            .get(&id)
-            .is_some_and(|tr| tr.phase[0] != RigidPhase::Rest || tr.phase[1] != RigidPhase::Rest)
+        self.rigid_tracks.get(&id).is_some_and(RigidTrack::active)
     }
 
     /// Whether `id` currently has an active moving/settling rigid-glide track or a pending
@@ -657,12 +687,7 @@ impl Glides {
     /// paint.
     #[inline]
     #[doc(hidden)] pub fn has_active_or_snapped_rigid(&self, id: NodeId) -> bool {
-        self.rigid_tracks.get(&id).is_some_and(|tr| {
-            tr.snapped[0]
-                || tr.snapped[1]
-                || tr.phase[0] != RigidPhase::Rest
-                || tr.phase[1] != RigidPhase::Rest
-        })
+        self.rigid_tracks.get(&id).is_some_and(RigidTrack::active_or_snapped)
     }
 
     /// Whether any rigid-glide track is currently moving, settling, or pending a `snap_rigid` /
@@ -670,12 +695,7 @@ impl Glides {
     /// frames).
     #[inline]
     #[doc(hidden)] pub fn has_any_active_rigid(&self) -> bool {
-        self.rigid_tracks.values().any(|tr| {
-            tr.snapped[0]
-                || tr.snapped[1]
-                || tr.phase[0] != RigidPhase::Rest
-                || tr.phase[1] != RigidPhase::Rest
-        })
+        self.rigid_tracks.values().any(RigidTrack::active_or_snapped)
     }
 
     /// Visits every node id with an active moving/settling rigid-glide track or a pending
@@ -684,11 +704,7 @@ impl Glides {
     #[inline]
     pub(crate) fn for_each_active_or_snapped_rigid(&self, mut f: impl FnMut(NodeId)) {
         for (&id, tr) in &self.rigid_tracks {
-            if tr.snapped[0]
-                || tr.snapped[1]
-                || tr.phase[0] != RigidPhase::Rest
-                || tr.phase[1] != RigidPhase::Rest
-            {
+            if tr.active_or_snapped() {
                 f(id);
             }
         }
