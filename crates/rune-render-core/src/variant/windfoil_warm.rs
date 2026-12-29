@@ -59,6 +59,18 @@ pub fn windfoil_page_height(page: usize, cur: u32, ext: u32, rows: u32) -> u32 {
     device: &rune_gpu::Device,
     atlas: &mut dyn GlyphAtlas,
 ) -> (bool, bool, bool) {
+    let outcome = select_windfoil_preserving_atlas(renderer, device, atlas);
+    if outcome.0 {
+        renderer.rebind_all(device);
+    }
+    outcome
+}
+
+pub(super) fn select_windfoil_preserving_atlas(
+    renderer: &mut Renderer,
+    device: &rune_gpu::Device,
+    atlas: &mut dyn GlyphAtlas,
+) -> (bool, bool, bool) {
     if !renderer.select_without_rebind(device, Event::OutlinesWanted) {
         return (false, false, false);
     }
@@ -94,7 +106,6 @@ pub fn windfoil_page_height(page: usize, cur: u32, ext: u32, rows: u32) -> u32 {
         renderer.uploads.atlas_page_epochs.clear();
     }
     renderer.layers.bump_all_glyph_versions(renderer.atlas_pages.len());
-    renderer.rebind_all(device);
     if replaced_any {
         atlas.invalidate();
     }
@@ -637,6 +648,19 @@ impl Renderer {
         device: &rune_gpu::Device,
         atlas: &mut dyn GlyphAtlas,
     ) -> (bool, bool, bool) {
+        let outcome = self.try_select_warmed_windfoil(device, atlas);
+        if outcome.0 {
+            self.rebind_all(device);
+        }
+        outcome
+    }
+
+    #[cfg(any(target_os = "android", test, feature = "test-hooks"))]
+    pub(super) fn try_select_warmed_windfoil(
+        &mut self,
+        device: &rune_gpu::Device,
+        atlas: &mut dyn GlyphAtlas,
+    ) -> (bool, bool, bool) {
         if !should_adopt_windfoil_on_android(
             matches!(self.uber, Uber::Classic),
             self.first_frame_submitted(),
@@ -646,7 +670,7 @@ impl Renderer {
             return (false, false, false);
         }
         register_windfoil_render();
-        let outcome = adopt_windfoil_preserving_atlas(self, device, atlas);
+        let outcome = select_windfoil_preserving_atlas(self, device, atlas);
         #[cfg(not(target_arch = "wasm32"))]
         if outcome.0 {
             self.harvest_chained_warmed_effects(device);

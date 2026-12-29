@@ -206,10 +206,11 @@ impl Renderer {
         staging_lost: bool,
         retain_cpu: bool,
         allow_lcd_frame: bool,
-        mut atlas_mutated: bool,
+        windfoil_adopted: bool,
         mut glyph_dropped_or_replaced: bool,
         mut atlas_changed: bool,
     ) -> GlyphPageSync {
+        let mut atlas_mutated = windfoil_adopted;
         let mut pre_pages = Self::snapshot_atlas_page_states(atlas);
         let mut existing_atlas_changed = atlas_changed;
         let rows = atlas.page_rows(0);
@@ -224,7 +225,6 @@ impl Renderer {
                 atlas.resend_page(0);
                 pre_pages[0].2 = true;
             }
-            self.rebind_all(device);
             atlas_mutated = true;
         } else if rows == 0
             && self.uploads.external_atlas_rows(0) == 0
@@ -234,8 +234,11 @@ impl Renderer {
             let _ = self.submit_pending_fills_synchronized();
             self.atlas = self.new_atlas_texture(device, ATLAS_PAGE0_START_ROWS).into();
             self.uploads.set_atlas_page_state(0, (0, 0));
-            self.rebind_all(device);
             atlas_mutated = true;
+        }
+        // CPU-filled pages can resize during adoption. Bind the final texture once.
+        if atlas_mutated {
+            self.rebind_all(device);
         }
         atlas.outlines_mut().set_support(self.effective_outline_support(retain_cpu));
         let lcd_ready = self.lcd_ready(device, atlas.lcd_wanted());
@@ -454,7 +457,7 @@ impl Renderer {
         if !self.allow_atlas_t2t_copy {
             atlas.ensure_cpu_outlines();
         }
-        let (atlas_mutated, glyph_dropped_or_replaced, atlas_changed) =
+        let (windfoil_adopted, glyph_dropped_or_replaced, atlas_changed) =
             self.adopt_windfoil_for_atlas(device, atlas);
         let GlyphPageSync {
             atlas_mutated,
@@ -470,7 +473,7 @@ impl Renderer {
             staging_lost,
             retain_cpu,
             allow_lcd_frame,
-            atlas_mutated,
+            windfoil_adopted,
             glyph_dropped_or_replaced,
             atlas_changed,
         );

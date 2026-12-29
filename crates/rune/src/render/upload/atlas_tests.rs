@@ -117,10 +117,12 @@ fn a_page_zero_growth_resends_that_page_only() {
     assert!(page1_rows > 1000, "page 1 holds its tall icon ({page1_rows} rows)");
     let before = renderer.uploads.stats();
 
-    // A third tall icon fits neither page, so the atlas recycles page 0 (idle since the last
-    // frame) and refills it past its 1024-row texture, while page 1 keeps everything it uploaded.
+    // Below the steady page cap, only idle pages are recycled. Keep page 1 warm.
     text.begin_frame();
-    assert!(text.icon_quad(&ICON, 1044, [0.0, 0.0]).is_some());
+    assert_eq!(text.icon_quad(&ICON, 1042, [0.0, 0.0]).unwrap().atlas_page(), 1);
+    text.begin_frame();
+    assert_eq!(text.icon_quad(&ICON, 1044, [0.0, 0.0]).unwrap().atlas_page(), 0);
+    assert_eq!(text.atlas.resets(), 1);
     renderer.prepare(device, queue, &mut text.atlas, &[], SIZE);
     let now = renderer.uploads.stats();
     assert_eq!(text.atlas.page_count(), 2, "still two pages");
@@ -621,7 +623,14 @@ fn emptied_and_oversized_glyph_and_outline_textures_shrink_cleanly() {
     text.release_masks_keeping_backing();
     text.begin_frame();
     assert!(text.icon_quad(&ICON, 1900, [0.0, 0.0]).is_some());
-    assert!(text.icon_quad(&ICON, 1000, [0.0, 0.0]).is_some());
+    // Reused textures retain unused texels. Keep the old ink below the rows
+    // compared with the reconstructed page after the 200px icon replaces it.
+    const LOW_ICON: Icon = Icon {
+        name: "lower-box",
+        view: 16.0,
+        body: r#"<rect x="2" y="6" width="12" height="8" fill="currentColor"/>"#,
+    };
+    assert_eq!(text.icon_quad(&LOW_ICON, 1000, [0.0, 0.0]).unwrap().atlas_page(), 1);
     assert_eq!(text.atlas.page_count(), 2);
     renderer.prepare(device, queue, &mut text.atlas, &[], SIZE);
     assert_eq!(renderer.atlas_pages[0].0.height(), 1024);
@@ -644,6 +653,9 @@ fn emptied_and_oversized_glyph_and_outline_textures_shrink_cleanly() {
         && has_copy_src
         && !cfg!(target_vendor = "apple"))
         || rune_gpu::uses_shared_textures(device);
+    if gpu.backend() != rune_gpu::Backend::Noop && has_copy_src {
+        assert_page_matches(device, queue, &renderer.atlas_pages[0].0, &text.atlas, 1, "before 4x hysteresis shrink");
+    }
     renderer.trim_unused(&mut text.atlas.resident_caches, &images);
     if !can_shrink {
         assert_eq!(

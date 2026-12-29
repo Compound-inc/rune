@@ -563,8 +563,12 @@ fn page_zero_growth_only_rebinds_once_for_classic_and_windfoil() {
     assert_eq!(wf.atlas_pages.len(), 1);
     let wf_gen_before = wf.layers.binding_generation();
 
+    // Age page 0 to idle so it is recycled before the atlas opens a third page.
     wf_text.begin_frame();
-    assert!(wf_text.icon_quad(&ICON, 1044, [0.0, 0.0]).is_some());
+    assert_eq!(wf_text.icon_quad(&ICON, 1042, [0.0, 0.0]).unwrap().atlas_page(), 1);
+    wf_text.begin_frame();
+    assert_eq!(wf_text.icon_quad(&ICON, 1044, [0.0, 0.0]).unwrap().atlas_page(), 0);
+    assert_eq!(wf_text.atlas.resets(), 1);
     wf.prepare(device, queue, &mut wf_text.atlas, &[], SIZE);
     assert_eq!(wf.atlas.height(), 2048);
     assert_eq!(

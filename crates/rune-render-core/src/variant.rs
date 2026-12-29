@@ -644,9 +644,8 @@ impl Renderer {
         false
     }
 
-    /// Adopts Windfoil when `atlas` carries outline records, replaces the final surviving atlas
-    /// page set first, bumps secondary glyph versions, runs one [`Self::rebind_all`] sweep, and
-    /// invalidates `atlas`. Returns `(adopted, glyph_dropped_or_replaced, atlas_changed)`.
+    /// Selects Windfoil for upload, leaving the binding sweep to page synchronization.
+    /// Returns `(adopted, glyph_dropped_or_replaced, atlas_changed)`.
     pub(crate) fn adopt_windfoil_for_atlas(&mut self, device: &rune_gpu::Device, atlas: &mut dyn GlyphAtlas) -> (bool, bool, bool) {
         #[cfg(not(any(feature = "uber-shaders", test)))]
         { let _ = (device, atlas); (false, false, false) }
@@ -654,7 +653,7 @@ impl Renderer {
         {
             #[cfg(target_os = "android")]
             if matches!(self.uber, Uber::Classic) {
-                return if self.first_frame_submitted() && self.has_cached_windfoil_ready() { self.try_adopt_warmed_windfoil(device, atlas) } else { (false, false, false) };
+                return if self.first_frame_submitted() && self.has_cached_windfoil_ready() { self.try_select_warmed_windfoil(device, atlas) } else { (false, false, false) };
             }
             if !atlas.outlines().has_records() { return (false, false, false); }
             register_windfoil_render();
@@ -667,7 +666,7 @@ impl Renderer {
         device: &rune_gpu::Device,
         atlas: &mut dyn GlyphAtlas,
     ) -> (bool, bool, bool) {
-        windfoil_warm::adopt_windfoil_preserving_atlas(self, device, atlas)
+        windfoil_warm::select_windfoil_preserving_atlas(self, device, atlas)
     }
 
     /// Steps this renderer's shader machine on `event`, taking any Windfoil pipeline it builds;

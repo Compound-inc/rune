@@ -1,0 +1,1 @@
+- **Windfoil glyph uploads.** Rune now rebuilds bind groups once when switching to Windfoil and resizing the first glyph atlas page in the same frame. Direct shader selection still updates bindings immediately.
