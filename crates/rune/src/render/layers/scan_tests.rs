@@ -500,6 +500,9 @@ fn dropped_or_held_encoder_with_unrelated_submit_and_detached_renderer_fail_clos
         "held enc1 followed by hidden Frame 2 submit must not skip unwritten target on Frame 3",
     );
     drop(enc_held);
+    // Finish the hidden/reappearing frame's pending descriptor writes before the post-drop epoch.
+    renderer.submit(&gpu.queue, gpu.device.create_command_encoder(&Default::default()));
+    assert!(!renderer.layers_fx().targets[0].as_ref().unwrap().encode_sync.is_confirmed());
 
     // Once held encoders drop and a fresh frame prepares and submits cleanly, pipelined reuse recovers.
     renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &layer_frame(0.88, [0.1, 0.8, 0.2, 1.0]), (w, h));
@@ -669,7 +672,7 @@ fn late_out_of_order_submit_invalidates_target_reuse() {
 fn late_out_of_order_cached_submit_invalidates_reused_uncached_target() {
     let Some(gpu) = Gpu::test_headless_or_noop() else { return };
     let (w, h) = (64u32, 64u32);
-    let target = Offscreen::with_format(&gpu.device, w, h, OFFSCREEN_FORMAT);
+    let target = Offscreen::new(&gpu.device, w, h);
     let mut atlas = Atlas::new();
     let mut images = ImageAtlas::default();
     let mut renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
@@ -707,42 +710,38 @@ fn late_out_of_order_cached_submit_invalidates_reused_uncached_target() {
         ]
     };
 
-    // 1. Encode cached pass A into enc_a targeting slot S, and hold enc_a without submitting.
+    // A owns its texture until the held encoder submits or drops.
     renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &cached_a, (w, h));
-    assert!(matches!(
-        renderer.layers_fx().planner.dispositions.as_slice(),
+    assert!(matches!(renderer.layers_fx().planner.dispositions.as_slice(),
         [Disposition::Render { cache: Some(_), .. }]
     ));
     assert_eq!(renderer.layer_stats().extra_passes, 1);
-    let slot_a_id = renderer.layers_fx().targets[0].as_ref().expect("cached layer target").identity;
+    let a = renderer.layers_fx().targets[0].as_ref().expect("cached layer target");
+    let (texture_a, slot_a) = (a.identity, a.slab_slot.index());
     let mut enc_a = gpu.device.create_command_encoder(&Default::default());
     renderer.draw(&mut enc_a, &target.view, [0.0; 4]);
-
-    // 2. Invalidate A's image page so slot S loses its cache tag and is reused for uncached B.
+    assert!(a.encode_sync.has_unsubmitted());
     px.set(4, 4, [20, 240, 40, 255].repeat(16));
     let placed2 = images.place(&px, [4.0, 4.0]).expect("replace on page 0");
     assert_eq!(placed2.page, 0);
     renderer.upload_images(&gpu.device, &gpu.queue, &mut images);
 
     renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &uncached_b(0.5), (w, h));
-    assert!(matches!(
-        renderer.layers_fx().planner.dispositions.as_slice(),
+    assert!(matches!(renderer.layers_fx().planner.dispositions.as_slice(),
         [Disposition::Render { cache: None, .. }]
     ));
-    assert_eq!(
-        renderer.layers_fx().targets[0].as_ref().expect("uncached layer target").identity,
-        slot_a_id,
-        "uncached pass B must reuse physical target slot S from invalidated cached pass A",
-    );
+    let b = renderer.layers_fx().targets[0].as_ref().expect("uncached layer target");
+    assert_ne!(b.identity, texture_a, "held A must keep its texture out of the spare pool");
+    assert_eq!(b.slab_slot.index(), slot_a, "B must exercise the same physical descriptor slot");
     assert_eq!(renderer.layer_stats().extra_passes, 1);
     let mut enc_b = gpu.device.create_command_encoder(&Default::default());
     renderer.draw(&mut enc_b, &target.view, [0.0; 4]);
+    target.copy(&mut enc_b);
     renderer.submit(&gpu.queue, enc_b);
 
-    // 3. Submit held cached enc_a late: GPU texture of slot S is overwritten with A's pixels.
+    // A submits late and overwrites the descriptors shared with B.
     renderer.submit(&gpu.queue, enc_a);
 
-    // 4. Prepare uncached B again: MUST re-render (skip_render == false), never reuse A's pixels.
     renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &uncached_b(0.75), (w, h));
     assert!(
         !renderer.layers_fx().targets[0].as_ref().expect("active layer target").skip_render,
@@ -754,7 +753,6 @@ fn late_out_of_order_cached_submit_invalidates_reused_uncached_target() {
         "late out-of-order submit of cached enc_a must force uncached B to re-render",
     );
 
-    // 5. After re-encoding and submitting uncached B cleanly, pipelined reuse recovers.
     let mut enc_c = gpu.device.create_command_encoder(&Default::default());
     renderer.draw(&mut enc_c, &target.view, [0.0; 4]);
     renderer.submit(&gpu.queue, enc_c);
@@ -764,6 +762,34 @@ fn late_out_of_order_cached_submit_invalidates_reused_uncached_target() {
         "cleanly submitted uncached B must recover pipelined reuse",
     );
     assert_eq!(renderer.layer_stats().extra_passes, 0);
+    if gpu.backend() != rune_gpu::Backend::Noop {
+        let recovered = Offscreen::new(&gpu.device, w, h);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        renderer.draw(&mut enc, &recovered.view, [0.0; 4]);
+        recovered.copy(&mut enc);
+        renderer.submit(&gpu.queue, enc);
+        for (out, expected) in [(&target, [13, 26, 128, 128]), (&recovered, [22, 43, 217, 217])] {
+            let pixels = out.read(&gpu.device);
+            assert_eq!(pixels.len(), (w * h * 4) as usize);
+            assert!(pixels.chunks_exact(4).all(|p| p.iter().zip(expected).all(|(&v, e)| v.abs_diff(e) <= 1)),
+                "uncached B expected {expected:?} throughout, first pixel {:?}", &pixels[..4]);
+        }
+    }
+
+    // Once A submits before invalidation, the same texture must be reusable.
+    renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &cached_a, (w, h));
+    let slot_a_id = renderer.layers_fx().targets[0].as_ref().expect("cached layer target").identity;
+    let mut enc = gpu.device.create_command_encoder(&Default::default());
+    renderer.draw(&mut enc, &target.view, [0.0; 4]);
+    renderer.submit(&gpu.queue, enc);
+    px.set(4, 4, [240, 20, 20, 255].repeat(16));
+    assert_eq!(images.place(&px, [4.0, 4.0]).unwrap().page, 0);
+    renderer.upload_images(&gpu.device, &gpu.queue, &mut images);
+    renderer.prepare(&gpu.device, &gpu.queue, &mut atlas, &uncached_b(0.5), (w, h));
+    assert_eq!(
+        renderer.layers_fx().targets[0].as_ref().expect("uncached layer target").identity, slot_a_id,
+        "uncached pass B must reuse physical target slot S from invalidated cached pass A",
+    );
 }
 
 #[test]

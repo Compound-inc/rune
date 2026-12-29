@@ -162,9 +162,14 @@ impl Renderer {
         mode: (bool, bool, [u32; 2]),
         byte_source: bool,
     ) {
-        let packed = pack(viewport);
-        let viewport_changed = self.uploads.viewport.swap(packed, Ordering::Relaxed) != packed;
-        let mode_changed = self.uploads.srgb.replace(mode) != Some(mode);
+        // A held encoder can own the only globals upload or overwrite a newer one on late
+        // submission. Restage both fields now and leave the cache unknown until a clean frame.
+        let held = self.uploads.outstanding_encoders.load(Ordering::Acquire) != 0;
+        let packed = if held { u64::MAX } else { pack(viewport) };
+        let previous = self.uploads.viewport.swap(packed, Ordering::Relaxed);
+        let rewrite = held || previous == u64::MAX;
+        let viewport_changed = rewrite || previous != packed;
+        let mode_changed = self.uploads.srgb.replace(mode) != Some(mode) || rewrite;
         let globals_plan =
             plan_globals_write(viewport_changed, mode_changed, cfg!(target_arch = "wasm32"));
         if globals_plan != GlobalsWritePlan::None {

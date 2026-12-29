@@ -1,0 +1,1 @@
+- **Layer rendering.** A frame submitted ahead of an older command encoder now uploads its own viewport and color settings, so the first visible frame renders correctly. Rune refreshes those settings again after overlapping encoders settle in case an older submission overwrote them.
