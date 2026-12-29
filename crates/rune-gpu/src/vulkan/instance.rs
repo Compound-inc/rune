@@ -733,6 +733,11 @@ impl VulkanAdapter {
         &self,
         desc: &DeviceDescriptor<Label<'_>>,
     ) -> Result<(VulkanDevice, VulkanQueue), VulkanError> {
+        if !desc.required_limits.min_uniform_buffer_offset_alignment.is_power_of_two()
+            || !desc.required_limits.min_storage_buffer_offset_alignment.is_power_of_two()
+        {
+            return Err(VulkanError::InvalidArgument("buffer offset alignments must be powers of two"));
+        }
         VulkanDevice::open(self, desc)
     }
 }

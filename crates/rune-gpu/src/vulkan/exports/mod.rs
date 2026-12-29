@@ -412,7 +412,11 @@ impl Device {
             Ok(b) => Buffer::valid(b),
             Err(err) => {
                 let hub = Arc::clone(&self.0.shared.error_hub);
-                resources::report_vk_error(&hub, &err);
+                if let (VulkanError::InvalidArgument(_), Some(label)) = (&err, desc.label) {
+                    hub.report_validation(format!("{label}: {err}"));
+                } else {
+                    resources::report_vk_error(&hub, &err);
+                }
                 Buffer::invalid(hub, desc.size, desc.usage)
             }
         }

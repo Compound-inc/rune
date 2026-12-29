@@ -1,0 +1,1 @@
+- **Vulkan buffer diagnostics (`rune-gpu`).** Invalid buffer descriptors now include the buffer label in validation errors, so distinct buffers remain identifiable when Rune deduplicates repeated diagnostics.

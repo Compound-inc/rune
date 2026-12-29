@@ -19,6 +19,32 @@ fn trigger_validation_error_labeled(device: &rune_gpu::Device, label: &str) -> s
     }))
 }
 
+fn assert_default_validation_policy(gpu: &Gpu, label: &str) {
+    let before = gpu.device.error_gen();
+    let logged = gpu.callbacks.error_gen();
+    let result = trigger_headless_policy_probe(gpu, label);
+    if gpu.backend() == rune_gpu::Backend::Metal {
+        assert!(result.is_err(), "Metal must panic on uncaptured validation errors");
+    } else {
+        assert!(result.is_ok(), "ErrorHub must leave uncaptured errors unhandled");
+        assert_eq!(gpu.device.error_gen(), before + 1);
+    }
+    assert_eq!(gpu.callbacks.error_gen(), logged, "surface logger must stay inactive");
+}
+
+#[test]
+fn validation_scope_captures_buffer_error_before_surface_handler() {
+    let Some(gpu) = Gpu::test_headless_or_noop() else { return };
+    gpu.device.on_uncaptured_error(Arc::new(|err| panic!("scoped error escaped: {err}")));
+    let (probe, errors) = rune_gpu::health::with_error_scopes(&gpu.device, || {
+        trigger_headless_policy_probe(&gpu, "invalid-buffer-scope")
+    });
+    assert!(probe.is_ok());
+    assert!(matches!(errors.validation, Some(rune_gpu::Error::Validation { .. })));
+    assert!(errors.memory.is_none());
+    assert!(errors.internal.is_none());
+}
+
 #[test]
 fn surface_error_policy_is_tracked_without_suppressing_test_panics() {
     if !Gpu::test_adapter_available() { return; }
@@ -28,11 +54,10 @@ fn surface_error_policy_is_tracked_without_suppressing_test_panics() {
     let display = Gpu::try_for_display(Gpu::wgpu_instance(), rune_gpu::Features::empty())
         .expect("display wgpu device");
     assert!(display.has_surface_error_policy());
-    // Under plain `cargo test`, Rune keeps wgpu's default validation panic active.
-    assert!(
-        trigger_validation_error(&display.device).is_err(),
-        "default test runs must keep wgpu's validation panic",
-    );
+    assert_default_validation_policy(&display, "display-default");
+    display.device.on_uncaptured_error(Arc::new(|err| std::panic::panic_any(err)));
+    let panic = trigger_headless_policy_probe(&display, "test-panic").expect_err("validation callback must panic");
+    assert!(matches!(panic.downcast_ref::<rune_gpu::Error>(), Some(rune_gpu::Error::Validation { .. })));
 }
 
 #[test]
@@ -40,13 +65,10 @@ fn surface_error_policy_is_tracked_without_suppressing_test_panics() {
 fn surface_error_policy_child() {
     super::enable_uncaptured_logging_for_test();
 
-    // 1. Headless devices keep wgpu's default validation panic.
+    // 1. Headless devices keep the backend's default uncaptured-error policy.
     let headless = Gpu::try_new(Gpu::wgpu_instance(), None).expect("headless wgpu device");
     assert!(!headless.has_surface_error_policy());
-    assert!(
-        trigger_validation_error(&headless.device).is_err(),
-        "headless wgpu device must panic on uncaptured validation errors",
-    );
+    assert_default_validation_policy(&headless, "headless-default");
 
     // 2. Display / prewarmed devices (warm.rs on Windows/Linux, prewarm.rs on macOS,
     //    embed::LayerHost) get the surface error policy at creation and do not panic.
@@ -129,9 +151,9 @@ fn surface_error_policy_matches_across_direct_prewarm_adopted_and_headless_devic
         output.status,
         String::from_utf8_lossy(&output.stdout),
     );
-    assert!(
-        stderr.contains("rune: a GPU error went uncaptured"),
-        "expected uncaptured error log in stderr, got:\n{stderr}",
+    assert_eq!(
+        stderr.matches("rune: a GPU error went uncaptured").count(), 3,
+        "expected one log per display, adopted and external device, got:\n{stderr}",
     );
 }
 
@@ -188,8 +210,7 @@ fn restore_device_callbacks_surface_and_headless_child() {
         "foreign device-lost callback must not run after restore_device_callbacks",
     );
 
-    // 2. Headless device (draws_surfaces == false): restore re-installs device-lost but keeps
-    //    wgpu's default validation panic intact.
+    // 2. Restoring the device-lost callback preserves the backend's headless policy.
     let headless = Gpu::try_new(Gpu::wgpu_instance(), None).expect("headless wgpu device");
     let mut headless_renderer = Renderer::new(&headless.device, OFFSCREEN_FORMAT);
     headless_renderer.attach_gpu(&headless);
@@ -201,10 +222,7 @@ fn restore_device_callbacks_surface_and_headless_child() {
         headless_foreign_lost_cb.store(true, Ordering::SeqCst);
     });
     headless_renderer.restore_device_callbacks(&headless.device);
-    assert!(
-        trigger_validation_error_labeled(&headless.device, "restore-headless-panic").is_err(),
-        "headless device must keep wgpu's validation panic after restore_device_callbacks",
-    );
+    assert_default_validation_policy(&headless, "restore-headless");
     headless.device.destroy();
     rune_gpu::health::poll(&headless.device, rune_gpu::PollType::Poll).ok();
     assert!(headless.is_lost(), "headless Gpu::is_lost must flip after restore + destroy");

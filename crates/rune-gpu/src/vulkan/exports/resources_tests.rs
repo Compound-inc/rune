@@ -51,6 +51,35 @@ fn sample_tex_desc(width: u32, height: u32, mips: u32, samples: u32) -> TextureD
 }
 
 #[test]
+fn device_limits_bound_resources_without_changing_the_adapter() {
+    use rune_core::task::block_on;
+
+    let instance = Instance::new(InstanceDescriptor::new_without_display_handle());
+    let Ok(adapter) = block_on(instance.request_adapter(&RequestAdapterOptions::default())) else { return };
+    let caps = adapter.limits();
+    let mut desc = DeviceDescriptor::default();
+    desc.required_limits.max_texture_dimension_2d = 1024;
+    desc.required_limits.max_texture_array_layers = u32::MAX;
+    let (device, _queue) = block_on(adapter.request_device(&desc)).expect("limited device");
+    assert_eq!(adapter.limits(), caps);
+    assert_eq!(device.limits().max_texture_array_layers, caps.max_texture_array_layers);
+    assert_eq!(device.limits().max_texture_dimension_2d, 1024);
+    for width in [1024, 1025] {
+        let scope = device.push_error_scope(ErrorFilter::Validation);
+        let texture = device.create_texture(&sample_tex_desc(width, 1, 1, 1));
+        assert_eq!(block_on(scope.pop()).is_some(), width > 1024);
+        assert_eq!(texture.raw_vulkan().is_some(), width <= 1024);
+    }
+    for (uniform, storage) in [(257, 256), (256, 257), (0, 256), (256, 0)] {
+        let mut invalid = DeviceDescriptor::default();
+        invalid.required_limits.min_uniform_buffer_offset_alignment = uniform;
+        invalid.required_limits.min_storage_buffer_offset_alignment = storage;
+        let error = block_on(adapter.request_device(&invalid)).expect_err("invalid alignment");
+        assert!(error.to_string().contains("alignment"), "{error}");
+    }
+}
+
+#[test]
 fn export_handle_sizes_and_traits() {
     assert_handle_traits::<Buffer>();
     assert_handle_traits::<Texture>();

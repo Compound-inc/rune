@@ -3,12 +3,13 @@
 #![forbid(unsafe_code)]
 
 use crate::types::{
-    Features, Limits, PolygonMode, PrimitiveState, TextureFormat, VERTEX_ALIGNMENT, VertexStepMode,
+    Features, Limits, PolygonMode, PrimitiveState, TextureFormat, TextureUsages, VERTEX_ALIGNMENT,
+    VertexStepMode,
 };
 
 use super::VulkanError;
 use super::device::VulkanDeviceShared;
-use super::pipeline::VertexBufferDesc;
+use super::pipeline::{ColorTargetDesc, VertexBufferDesc};
 use super::vk_ffi as vk;
 
 /// Hardware vertex-input and framebuffer MSAA limits queried from `VkPhysicalDeviceLimits`.
@@ -117,6 +118,24 @@ impl RenderPipelineCaps {
             pipeline_limits: shared.pipeline_limits,
         }
     }
+}
+
+/// Vulkan can accept formats outside the device's advertised color attachment capabilities.
+pub(crate) fn validate_color_targets(
+    targets: &[Option<ColorTargetDesc>],
+    caps: &RenderPipelineCaps,
+) -> Result<(), VulkanError> {
+    if targets.len() > caps.max_color_attachments as usize {
+        return Err(VulkanError::InvalidArgument("color targets exceed max_color_attachments"));
+    }
+    for target in targets.iter().flatten() {
+        let format = target.format;
+        let usages = format.guaranteed_format_features(caps.features).allowed_usages;
+        if !format.has_color_aspect() || !usages.contains(TextureUsages::RENDER_ATTACHMENT) {
+            return Err(VulkanError::InvalidArgument("format cannot be used as a color target"));
+        }
+    }
+    Ok(())
 }
 
 /// Validated Vulkan vertex-input binding/attribute descriptions and required-slot bitmask.

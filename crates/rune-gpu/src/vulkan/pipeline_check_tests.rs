@@ -1,14 +1,15 @@
-use super::pipeline::VertexBufferDesc;
+use super::pipeline::{ColorTargetDesc, VertexBufferDesc};
 use super::pipeline_check::{
     RenderPipelineCaps, VulkanPipelineLimits, check_requested_raster_features,
     clamp_pipeline_limits, mask_unsupported_raster_features, probe_raster_features,
-    validate_multisample_count, validate_primitive_features, validate_vertex_input,
+    validate_color_targets, validate_multisample_count, validate_primitive_features,
+    validate_vertex_input,
 };
 use super::query::validate::check_attachment_samples;
 use super::{VulkanError, try_sample_count_to_vk, vk_ffi as vk};
 use crate::types::{
-    Features, Limits, PolygonMode, PrimitiveState, TextureFormat, VertexAttribute, VertexFormat,
-    VertexStepMode,
+    ColorWrites, Features, Limits, PolygonMode, PrimitiveState, TextureFormat, VertexAttribute,
+    VertexFormat, VertexStepMode,
 };
 
 fn default_pipeline_limits() -> VulkanPipelineLimits {
@@ -39,6 +40,28 @@ fn default_caps() -> RenderPipelineCaps {
             | Features::POLYGON_MODE_POINT,
         pipeline_limits: default_pipeline_limits(),
     }
+}
+
+#[test]
+fn color_targets_require_renderable_color_formats_in_each_occupied_slot() {
+    let mut caps = default_caps();
+    caps.max_color_attachments = 2;
+    let target = |format| Some(ColorTargetDesc { format, blend: None, write_mask: ColorWrites::ALL });
+    let valid = target(TextureFormat::Rgba8Unorm);
+    assert!(validate_color_targets(&[None, valid], &caps).is_ok());
+    assert!(validate_color_targets(&[None, None, valid], &caps).is_err());
+    for format in [
+        TextureFormat::Rgba8Snorm,
+        TextureFormat::Depth32Float,
+        TextureFormat::Rg11b10Ufloat,
+    ] {
+        assert!(matches!(
+            validate_color_targets(&[valid, target(format)], &caps),
+            Err(VulkanError::InvalidArgument(_)),
+        ));
+    }
+    caps.features |= Features::RG11B10UFLOAT_RENDERABLE;
+    assert!(validate_color_targets(&[target(TextureFormat::Rg11b10Ufloat)], &caps).is_ok());
 }
 
 #[test]

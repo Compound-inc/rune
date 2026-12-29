@@ -1,0 +1,1 @@
+- **Vulkan.** Rune now rejects pipeline color targets outside the device’s advertised renderable formats, so a failed format change keeps the current renderer working and unsupported effects use their fallbacks.

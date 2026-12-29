@@ -1,0 +1,1 @@
+- **Vulkan devices honor requested limits.** `App::gpu_limits` and `set_gpu_limits` now control the limits exposed by Vulkan devices, and Rune rejects external devices whose limits fall below its renderer requirements.
