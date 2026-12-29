@@ -50,6 +50,19 @@ fn integer_div255_and_inv255_match_float_blend_across_gamut_and_edge_alphas() {
 }
 
 #[test]
+fn black_over_matches_scalar_for_every_alpha_and_destination_channel() {
+    for alpha in 0u8..=255 {
+        for channel in 0u8..=255 {
+            let mut pixel = [channel, !channel, channel.rotate_left(5), channel.reverse_bits()];
+            let mut expected = pixel;
+            scalar::over_rgba_px(&mut expected, [0.0, 0.0, 0.0, f32::from(alpha) / 255.0]);
+            super::over_black(&mut pixel, alpha);
+            assert_eq!(pixel, expected, "alpha={alpha}, channel={channel}");
+        }
+    }
+}
+
+#[test]
 fn over_row_matches_scalar_oracle_across_alphas_widths_and_alignments() {
     let alphas: &[u8] = &[0, 1, 127, 128, 254, 255];
     let widths: &[usize] = &[0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 31, 32, 33, 64];

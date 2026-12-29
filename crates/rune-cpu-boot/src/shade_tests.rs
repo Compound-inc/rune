@@ -167,6 +167,32 @@ fn shadow_row_matches_per_pixel_shadow_for_mixed_and_equal_corners() {
 }
 
 #[test]
+fn rounded_shadow_plateau_matches_each_alpha_at_both_limits() {
+    let rect = [12.25, 34.75, 250.5, 47.75];
+    let mut widened = false;
+    for sigma in [1.0, 3.125, 16.0] {
+        let inst = outer_shadow(rect, [4.0, 20.0, 14.0, 6.5], sigma);
+        for py in [30.5, 35.5, 44.5, 52.5, 78.5, 83.5] {
+            let row = shadow_row(&inst, py);
+            if row.is_zero_row() { continue; }
+            for alpha in 0u8..=255 {
+                let a = f32::from(alpha) / 255.0;
+                for clip in [0.49, 0.8125, 1.0] {
+                    let Some((reach, cov)) = row.flat_alpha(a, clip) else { continue };
+                    widened |= reach > row.mid.0;
+                    let q = |v| crate::blend::q(a * v * clip * 255.0);
+                    for x in [-reach, -0.5 * reach, 0.0, 0.5 * reach, reach] {
+                        let direct = if row.inside(x) { SHADOW_INSIDE } else { row.sum(x) };
+                        assert_eq!(q(cov), q(direct), "alpha={alpha} clip={clip} x={x} y={py}");
+                    }
+                }
+            }
+        }
+    }
+    assert!(widened);
+}
+
+#[test]
 fn clip_alpha_rejects_empty_and_inverted_fractional_clips() {
     use rune_paint::{KIND_RECT, pack_fade};
 

@@ -235,6 +235,30 @@ fn all_kinds_invariants_equal_stops_opacity_premul_and_zero_leakage() {
 }
 
 #[test]
+fn black_shadows_match_per_pixel_shading_through_clip_and_cutout() {
+    let size = (195, 98);
+    let clear = [0.56, 0.59, 0.51, 0.85];
+    let clip = [10.25, 5.5, 173.5, 82.75];
+    for sigma in [0.01, 1.0, 4.0, 11.8, 16.0] {
+        for alpha in [0.0001, 0.5 / 255.0, 0.0196, 0.08, 0.35, 1.0] {
+            let shadow = Instance {
+                radii: [17.5; 4],
+                params: [0.0, KIND_SHADOW, sigma, 1.0],
+                uv: [0.0, -4.0, 150.0, 46.0],
+                clip,
+                fade: pack_fade([4.0; 4], clip, clip),
+                ..make_inst(KIND_SHADOW, [24.25, 21.5, 149.75, 45.0], [0.0, 0.0, 0.0, alpha])
+            };
+            for dither in [false, true] {
+                let expected = ref_paint(&[shadow], size, clear, dither);
+                let (actual, _) = paint_once(&[shadow], size, clear, dither, 1);
+                assert_eq!(actual, expected, "sigma={sigma} alpha={alpha} dither={dither}");
+            }
+        }
+    }
+}
+
+#[test]
 fn span_fast_paths_match_reference_bit_exact_and_layers_suppress_dither() {
     let size = (128, 96);
     let clip = [8.0, 8.0, 120.0, 88.0];

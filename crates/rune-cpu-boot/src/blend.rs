@@ -96,6 +96,21 @@ pub(super) fn over_rgba(p: &mut [u8], c: [f32; 4]) {
     lanes::scalar::over_rgba_px(p, c);
 }
 
+/// Premultiplied black over a BGRA pixel. Each 16-bit lane fits a byte times
+/// `255 - alpha`, the rounding bias and the carry for exact division by 255.
+#[inline]
+pub(super) fn over_black(p: &mut [u8], alpha: u8) {
+    let pixel = p.first_chunk_mut::<4>().expect("BGRA pixel");
+    let packed = u32::from_le_bytes(*pixel);
+    let alpha = u32::from(alpha);
+    let pair = |x: u32| {
+        let value = (x & 0x00ff00ff) * (255 - alpha) + 0x00800080;
+        ((value + ((value >> 8) & 0x00ff00ff)) >> 8) & 0x00ff00ff
+    };
+    let dst = pair(packed) | (pair(packed >> 8) << 8);
+    *pixel = (dst + (alpha << 24)).to_le_bytes();
+}
+
 /// The B, G, R, A bytes an opaque premultiplied RGBA `c` (`c[3] == 1`) writes over any pixel.
 #[inline]
 pub(super) fn opaque(c: [f32; 4]) -> [u8; 4] {

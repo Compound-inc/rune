@@ -16,7 +16,7 @@ pub(super) use image_sample::{
 };
 #[cfg(test)]
 pub(super) use shadow::shadow_cov;
-pub(super) use shadow::{SHADOW_INSIDE, inset_shadow_row, shadow_cov_dithered, shadow_row};
+pub(super) use shadow::{SHADOW_INSIDE, inset_shadow_row, shadow_cov_dithered, shadow_hole, shadow_row};
 
 use rune_paint::dither::{dither_alpha, dither_gradient};
 

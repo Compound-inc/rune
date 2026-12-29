@@ -1,0 +1,1 @@
+- **Faster software painting for rounded controls.** The CPU renderer skips transparent shadow rows and covered cutouts. Black shadows use packed blending and a wider fill span when its entire range rounds to one pixel value.

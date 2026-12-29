@@ -3,6 +3,7 @@
 
 use rune_paint::dither::dither_alpha;
 
+use super::super::blend;
 use super::{clamp01, scale4, sd_rounded};
 use rune_paint::{Instance, shader_consts};
 
@@ -13,15 +14,10 @@ fn gaussian(x: f32, sigma: f32) -> f32 {
     (-(x * x) / (2.0 * sigma * sigma)).exp() / ((2.0 * shader_consts::CONTINUOUS_PI).sqrt() * sigma)
 }
 
+#[inline(always)]
 fn erf(x: f32) -> f32 {
     let [a1, a2, a3] = shader_consts::ERF_POLY;
-    let s = if x > 0.0 {
-        1.0
-    } else if x < 0.0 {
-        -1.0
-    } else {
-        0.0
-    };
+    let s = 1.0f32.copysign(x);
     let a = x.abs();
     // From 5.5 on, `s / r⁴` is under half an ulp of 1: the result is `s` exactly.
     if a >= 5.5 {
@@ -141,6 +137,29 @@ impl ShadowRow {
         (self.mid.0 > 0.0).then_some(self.mid)
     }
 
+    /// A wider flat span for an undithered black shadow on an 8-bit target.
+    pub(crate) fn flat_alpha(&self, alpha: f32, clip: f32) -> Option<(f32, f32)> {
+        if !self.inside(0.0) {
+            let extent = self.samples.iter().map(|s| s.0.min(s.1)).fold(f32::INFINITY, f32::min);
+            let reach = extent - 2.25 / self.k;
+            if reach > 0.0 {
+                // The narrowest sample bounds both sides of every erf pair on this interval.
+                // Only widen it when both extremes round to the same byte after clipping.
+                let min = erf((extent - reach) * self.k);
+                let pair = (0.5 + 0.5 * min) - (0.5 - 0.5 * min);
+                let mut low = 0.0;
+                for &(_, _, g) in &self.samples {
+                    low += pair * g * self.step;
+                }
+                let byte = |v| blend::q(alpha * v * clip * 255.0);
+                if byte(low) == byte(self.mid.1) {
+                    return Some((reach, self.mid.1));
+                }
+            }
+        }
+        self.flat()
+    }
+
     /// Whether this row's vertical blur window collapsed (`step == 0.0`), making the shadow
     /// integral provably `0.0` at every `x`.
     #[inline]
@@ -156,6 +175,7 @@ impl ShadowRow {
     }
 
     /// The erf sum at `x` (from the shadow's centre), outside the interior.
+    #[inline(always)]
     pub(crate) fn sum(&self, x: f32) -> f32 {
         if self.step == 0.0 || x.abs() >= self.zero_reach {
             return 0.0;
@@ -273,9 +293,9 @@ pub(crate) fn inset_shadow_row(i: &Instance, py: f32) -> ShadowRow {
     shadow_row_for(y, py, ih, i.params[2], radii)
 }
 
-/// Applies `KIND_SHADOW`'s optional cutout hole at `p` to blur coverage `cov` and tints by fill.
+/// Applies `KIND_SHADOW`'s optional cutout hole to the blur coverage.
 #[inline]
-pub(super) fn shadow_cutout(i: &Instance, p: [f32; 2], mut cov: f32, dither: bool) -> [f32; 4] {
+pub(crate) fn shadow_hole(i: &Instance, p: [f32; 2], mut cov: f32) -> f32 {
     if i.uv[2] > 0.0 {
         let hole = [i.uv[2] * 0.5, i.uv[3] * 0.5];
         let at = [
@@ -284,7 +304,11 @@ pub(super) fn shadow_cutout(i: &Instance, p: [f32; 2], mut cov: f32, dither: boo
         ];
         cov *= clamp01(0.5 + sd_rounded(at, hole, [i.radii[3]; 4]));
     }
-    let c = scale4(i.fill, cov);
+    cov
+}
+
+pub(super) fn shadow_cutout(i: &Instance, p: [f32; 2], cov: f32, dither: bool) -> [f32; 4] {
+    let c = scale4(i.fill, shadow_hole(i, p, cov));
     if dither && i.params[2] > 0.5 {
         dither_alpha(c, [p[0] - i.rect[0], p[1] - i.rect[1]])
     } else {

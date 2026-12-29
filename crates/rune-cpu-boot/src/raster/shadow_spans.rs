@@ -11,6 +11,7 @@ use rune_paint::dither::{can_skip_dithered_alpha_8bit, dither_alpha};
 use super::Painter;
 use super::segments::{centres, row_segments};
 use super::super::bin::{Solid, TILE_W, intersect};
+use super::super::blend;
 use super::super::shade::{self, Clip};
 use rune_paint::{Instance, Kind, corner_extent, shader_consts};
 
@@ -212,6 +213,7 @@ impl Painter<'_, '_> {
         let dither_shadow = self.dither_on() && i.params[2] > 0.5;
         let has_hole = i.uv[2] > 0.0;
         let hole = if has_hole { ShadowHole::of(i) } else { None };
+        let black = self.depth == 0 && i.fill[0] == 0.0 && i.fill[1] == 0.0 && i.fill[2] == 0.0;
         let mut key = None;
         let mut sums = [f32::NAN; TILE_W as usize];
         let cx = i.rect[0] + i.rect[2] * 0.5;
@@ -226,14 +228,6 @@ impl Painter<'_, '_> {
                 continue;
             }
             let (whole, vis) = (seg.whole, &seg.vis);
-            let row = shade::shadow_row(i, py);
-            if row.is_zero_row() {
-                continue;
-            }
-            if key != Some(row.key()) {
-                key = Some(row.key());
-                sums = [f32::NAN; TILE_W as usize];
-            }
             // Cutout hole intervals on this row:
             // - `ha..hb`: strictly inside the hole beyond its AA ring (hole factor == 0, skip).
             // - outside `oa..ob`: strictly outside the hole's AA ring (hole factor == 1).
@@ -252,8 +246,30 @@ impl Painter<'_, '_> {
                 None if has_hole => (r[2], r[2], r[0], r[2]),
                 None => (r[2], r[2], r[2], r[2]),
             };
+            if ha == r[0] && hb == r[2] {
+                continue;
+            }
+            let row = shade::shadow_row(i, py);
+            if row.is_zero_row() {
+                continue;
+            }
+            // Each erf pair is at most one, so the uncut Gaussian integral bounds the row.
+            if self.depth == 0 && !row.inside(0.0)
+                && can_skip_flat(0, dither_shadow, i.fill.map(|ch| ch * row.mid.1))
+            {
+                continue;
+            }
+            if key != Some(row.key()) {
+                key = Some(row.key());
+                sums = [f32::NAN; TILE_W as usize];
+            }
             let local_y = py - i.rect[1];
-            let (fa, fb, raw, flat) = match row.flat() {
+            let span = if black && !dither_shadow {
+                row.flat_alpha(i.fill[3], row_alpha)
+            } else {
+                row.flat()
+            };
+            let (fa, fb, raw, flat) = match span {
                 Some((reach, cov)) => {
                     let (fa, fb) = flat_bounds(reach, cx, 0.0, whole, r[0], r[2]);
                     let raw = i.fill.map(|v| v * cov);
@@ -305,6 +321,23 @@ impl Painter<'_, '_> {
                             }
                             *s
                         };
+                        if black {
+                            let cov = if (oa..ob).contains(&x) {
+                                shade::shadow_hole(i, [px, py], cov)
+                            } else { cov };
+                            let a = if (whole.0..=whole.1).contains(&px) { row_alpha } else { clip.alpha([px, py]) };
+                            let alpha = i.fill[3] * cov;
+                            let alpha = if dither_shadow {
+                                dither_alpha([0.0, 0.0, 0.0, alpha], [px - i.rect[0], local_y])[3]
+                            } else {
+                                alpha
+                            };
+                            if alpha != 0.0 { self.stats.shaded_px += 1; }
+                            let alpha = blend::q(alpha * a * 255.0);
+                            if alpha == 0 { continue; }
+                            blend::over_black(self.surface.row(x, y, 1), alpha);
+                            continue;
+                        }
                         let c = if (oa..ob).contains(&x) {
                             shade::shadow_cov_dithered(i, &row, px, cov, dither_shadow)
                         } else {
