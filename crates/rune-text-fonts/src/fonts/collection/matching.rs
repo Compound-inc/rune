@@ -414,7 +414,7 @@ pub fn match_face(
     select_weight(set.as_slice(), attrs.weight.value())
 }
 
-/// Visits every face in `faces` matching the winning `(width_range, style, weight_range)` bucket
+/// Visits every face in `faces` matching the winning resolved width, style and weight
 /// in registration order (preserving multi-subset faces such as split icon fonts), then lazily
 /// visits the `Attributes::default()` fallback face only if `visit` never returned `Break`,
 /// `attrs != Attributes::default()`, and the default face lies outside the winning bucket.
@@ -430,10 +430,17 @@ pub fn visit_matching_faces<B>(
         1 => return visit(&faces[0]),
         _ => {}
     }
+    // Subsets can retain narrower variable axes than the full font while covering the same instance.
+    let resolved = |face: &FaceInfo| {
+        let ((min_width, max_width), style, (min_weight, max_weight)) = sanitized_bucket(face);
+        let width = attrs.width.ratio().clamp(min_width, max_width);
+        let weight = attrs.weight.value().clamp(min_weight, max_weight);
+        (width, style, weight)
+    };
     let winning_bucket = if let Some(best_idx) = match_face(faces, attrs, synthesize_style) {
-        let bucket = sanitized_bucket(&faces[best_idx]);
+        let bucket = resolved(&faces[best_idx]);
         for face in faces {
-            if sanitized_bucket(face) == bucket {
+            if resolved(face) == bucket {
                 visit(face)?;
             }
         }
@@ -446,7 +453,7 @@ pub fn visit_matching_faces<B>(
         && let Some(def_idx) = match_face(faces, default_attrs, synthesize_style)
     {
         let def = &faces[def_idx];
-        let def_bucket = sanitized_bucket(def);
+        let def_bucket = resolved(def);
         if winning_bucket != Some(def_bucket) {
             visit(def)?;
         }

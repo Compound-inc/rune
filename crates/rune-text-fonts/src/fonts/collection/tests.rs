@@ -353,6 +353,46 @@ fn variable_weight_and_width_range_containment_beats_imprecise_static_faces() {
 }
 
 #[test]
+fn subsets_with_different_axis_ranges_can_cover_the_same_requested_face() {
+    use super::{AxisInfo, matching};
+    use std::ops::ControlFlow;
+
+    let make = |id, min, max, narrow, wide, style| {
+        let axes = [
+            AxisInfo { tag: *b"wght", min, default: 400.0, max },
+            AxisInfo { tag: *b"wdth", min: narrow, default: 100.0, max: wide },
+        ];
+        FaceInfo::new(
+            FontBlob::from_static(INTER_REG), id, SourceId::new(id), FontWidth::NORMAL,
+            style, FontWeight::NORMAL, Some(Arc::from(axes)),
+            scan::CharmapIndex { subtable_offset: 0, is_symbol: false, is_mac_roman: false }, false,
+        )
+    };
+    let faces = [
+        make(0, 400.0, 700.0, 100.0, 100.0, FontStyle::Normal),
+        make(1, 100.0, 900.0, 75.0, 125.0, FontStyle::Normal),
+        make(2, 100.0, 900.0, 75.0, 125.0, FontStyle::Italic),
+        make(3, 300.0, 500.0, 100.0, 125.0, FontStyle::Normal),
+    ];
+    let matches = |width, weight| {
+        let attrs = Attributes::new(FontWidth::from_ratio(width), FontStyle::Normal, FontWeight::new(weight));
+        let mut order = Vec::new();
+        let result = matching::visit_matching_faces(&faces, attrs, true, |face| {
+            order.push(face.index());
+            ControlFlow::<()>::Continue(())
+        });
+        assert!(result.is_continue());
+        order
+    };
+    assert_eq!(matches(1.0, 400.0), [0, 1, 3]);
+    assert_eq!(matches(1.0, 550.0), [0, 1]);
+    assert_eq!(matches(1.0, 700.0), [0, 1]);
+    assert_eq!(matches(1.0, 750.0), [1, 0]);
+    assert_eq!(matches(0.9, 400.0), [1, 0]);
+    assert_eq!(matches(1.1, 400.0), [1, 3, 0]);
+}
+
+#[test]
 fn matching_faces_appends_default_face_fallback_when_winning_bucket_differs() {
     let mut col = FontCollection::new();
     col.register_fonts(FontBlob::from_static(INTER_REG), None);

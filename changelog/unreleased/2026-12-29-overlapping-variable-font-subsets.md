@@ -1,0 +1,1 @@
+- **Text** keeps looking for missing glyphs in same-family variable fonts that cover the selected width and weight. A smaller subset can now use the full font for other scripts even when their axis ranges differ.
