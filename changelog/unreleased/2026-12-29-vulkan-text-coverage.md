@@ -1,0 +1,1 @@
+- **Consistent glyph edges on Vulkan.** Text at the default gamma keeps the same coverage when clipping or effects change how glyphs are drawn.

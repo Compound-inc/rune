@@ -16,17 +16,6 @@ try {
     if ($LASTEXITCODE -ne 0) {
         exit $LASTEXITCODE
     }
-    if (-not $Check -and (Get-Command rustfmt -ErrorAction SilentlyContinue)) {
-        & rustfmt --edition 2024 `
-            crates/rune-gpu/src/spv_table.rs `
-            crates/rune-fx/src/spv_table.rs `
-            crates/rune-light/src/spv_table.rs `
-            crates/rune-media-surface/src/native_surface/spv_table.rs `
-            crates/rune-media-av/src/grade/spv_table.rs
-        if ($LASTEXITCODE -ne 0) {
-            exit $LASTEXITCODE
-        }
-    }
 } finally {
     Pop-Location
 }

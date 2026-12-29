@@ -1,0 +1,1 @@
+- **Vulkan flat shaders (`rune-gpu`).** The offline compiler now reuses repeated field accesses in the rectangle and unfaded compact glyph vertex shaders. This reduces the always-linked archive from 25,024 to 24,364 bytes while preserving the shader keys and pixel output.

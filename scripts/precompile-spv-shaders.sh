@@ -13,16 +13,3 @@ set -eu
 cd "$(dirname "$0")/.."
 
 cargo run --manifest-path tools/shader-precompile/Cargo.toml -- "$@"
-
-case " $* " in
-    *" --check "*) exit 0 ;;
-esac
-
-if command -v rustfmt >/dev/null 2>&1; then
-    rustfmt --edition 2024 \
-        crates/rune-gpu/src/spv_table.rs \
-        crates/rune-fx/src/spv_table.rs \
-        crates/rune-light/src/spv_table.rs \
-        crates/rune-media-surface/src/native_surface/spv_table.rs \
-        crates/rune-media-av/src/grade/spv_table.rs
-fi

@@ -11,6 +11,9 @@
 mod blake3;
 mod dxbc_fxc;
 mod dxbc_gen;
+mod flat_spv;
+#[cfg(test)]
+mod flat_spv_tests;
 mod inventory;
 mod spirv_fix;
 #[cfg(test)]
@@ -655,6 +658,30 @@ fn validate_spirv_roundtrip(
     Ok(())
 }
 
+fn lower_for_spv(spec: &ShaderSpec) -> Result<String, String> {
+    let mut source = lower_external_texture_for_spv(&spec.wgsl);
+    if !source.contains("const PINNED_KIND:") {
+        return Ok(source);
+    }
+
+    // Mesa's software Vulkan driver can round pow(cov, 1) down by one colour step.
+    // Keep identity gamma exact like the compact glyph shader and the CPU renderer.
+    let mut preserve = |value: &str, exponent: &str, gamma: &str| -> Result<(), String> {
+        let pow = format!("pow({value}, {exponent})");
+        if source.matches(&pow).count() != 1 {
+            return Err(format!("{}: expected one {pow} expression", spec.label));
+        }
+        source = source.replacen(&pow, &format!("select({pow}, {value}, {gamma} == 1.0)"), 1);
+        Ok(())
+    };
+    preserve("cov", "i.params.w", "i.params.w")?;
+    if spec.label == "rune/uber (dual)" {
+        preserve("(lcd_cov.x + lcd_cov.y + lcd_cov.z) / 3.0", "e", "e")?;
+        preserve("lcd_cov.xyz", "vec3<f32>(e)", "e")?;
+    }
+    Ok(source)
+}
+
 fn compile_shader_spec(
     spec: &ShaderSpec,
     options: &spv::Options<'static>,
@@ -662,7 +689,7 @@ fn compile_shader_spec(
 ) -> Result<Vec<CompiledEntry>, String> {
     let full_hash = blake3::blake3_hex(spec.wgsl.as_bytes());
     let short_hash = &full_hash[..32];
-    let spv_source = lower_external_texture_for_spv(&spec.wgsl);
+    let spv_source = lower_for_spv(spec)?;
 
     let mut variant_sets: Vec<Vec<(&'static str, f64)>> =
         Vec::with_capacity(1 + spec.override_variants.len());
@@ -679,20 +706,26 @@ fn compile_shader_spec(
         };
 
         let specialized = specialize_overrides(&spv_source, &constants);
-        let module = naga::front::wgsl::parse_str(&specialized).map_err(|e| {
+        let mut module = naga::front::wgsl::parse_str(&specialized).map_err(|e| {
             format!(
                 "{label}: WGSL parse failed:\n{}",
                 e.emit_to_string(&specialized)
             )
         })?;
         let mut validator = Validator::new(ValidationFlags::all(), Capabilities::all());
-        let info = validator
+        let mut info = validator
             .validate(&module)
             .map_err(|e| format!("{label}: WGSL validation failed: {e}"))?;
 
         let expected_entries = collect_entry_points(&module);
         let expected_bindings = collect_bindings(&module);
 
+        if spec.bucket == Bucket::Flat {
+            flat_spv::compact_vertex_fields(&mut module);
+            info = validator
+                .validate(&module)
+                .map_err(|e| format!("{label}: compacted flat shader validation failed: {e}"))?;
+        }
         let mut words = spv::write_vec(&module, &info, options, None)
             .map_err(|e| format!("{label}: spv::write_vec failed: {e:?}"))?;
 
@@ -995,6 +1028,27 @@ mod tests {
 
     fn repo_root() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    #[test]
+    fn identity_gamma_is_exact_only_in_the_uber_glyph_branch() {
+        let mut dual = false;
+        for spec in inventory::load_inventory(&repo_root()) {
+            let source = lower_for_spv(&spec).expect("lower WGSL for Vulkan");
+            if spec.wgsl.contains("const PINNED_KIND:") {
+                assert_eq!(source.matches("select(pow(cov, i.params.w), cov, i.params.w == 1.0)").count(), 1);
+                if spec.wgsl.contains("fn fs(i: Out) -> DualOut") {
+                    dual = true;
+                    assert_eq!(source.matches(", e == 1.0)").count(), 2);
+                }
+                let mut changed = spec;
+                changed.wgsl = changed.wgsl.replace("i.fill * pow", "i.fill * missing");
+                assert!(lower_for_spv(&changed).is_err());
+            } else {
+                assert_eq!(source, lower_external_texture_for_spv(&spec.wgsl));
+            }
+        }
+        assert!(dual);
     }
 
     #[test]
