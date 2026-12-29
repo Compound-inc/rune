@@ -55,10 +55,9 @@ fn unsupported_web_format() -> ImageError {
     ImageError("unsupported image format (web accepts only formats Chrome decodes)".into())
 }
 
-/// Validates headers for the eight Chrome-supported web raster formats without referencing the
-/// HEIF, OpenEXR, or KTX2 header probes so browser `wasm32` builds that only call
-/// `check_with_limits` can dead-strip those probes under LTO.
-fn probe_web_with_limits(
+// SVG data URLs admit only these four raster families. Keep their full dimension checks
+// separate so icons alone don't link unrelated container parsers.
+fn probe_svg_raster(
     bytes: &[u8],
     limits: ImageLimits,
 ) -> Option<Result<(RasterFormat, (u32, u32)), ImageError>> {
@@ -70,7 +69,29 @@ fn probe_web_with_limits(
         check_gif(bytes, limits).map(|dims| (RasterFormat::Gif, dims))
     } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
         check_webp(bytes, limits).map(|dims| (RasterFormat::Webp, dims))
-    } else if bytes.starts_with(b"BM") {
+    } else {
+        return None;
+    })
+}
+
+#[cfg(feature = "svg")]
+pub(super) fn svg_raster_dimensions(bytes: &[u8], limits: ImageLimits) -> Result<(u32, u32), ImageError> {
+    probe_svg_raster(bytes, limits)
+        .unwrap_or_else(|| Err(ImageError("unsupported embedded SVG raster format".into())))
+        .map(|(_, dims)| dims)
+}
+
+/// Validates headers for the eight Chrome-supported web raster formats without referencing the
+/// HEIF, OpenEXR, or KTX2 header probes so browser `wasm32` builds that only call
+/// `check_with_limits` can dead-strip those probes under LTO.
+fn probe_web_with_limits(
+    bytes: &[u8],
+    limits: ImageLimits,
+) -> Option<Result<(RasterFormat, (u32, u32)), ImageError>> {
+    if let Some(result) = probe_svg_raster(bytes, limits) {
+        return Some(result);
+    }
+    Some(if bytes.starts_with(b"BM") {
         check_bmp(bytes, limits).map(|dims| (RasterFormat::Bmp, dims))
     } else if is_ico(bytes) {
         check_ico(bytes, limits).map(|dims| (RasterFormat::Ico, dims))
@@ -108,7 +129,7 @@ pub(crate) fn probe_with_limits(
 
 /// Validates encoded raster image headers against `limits` and returns the declared `(width, height)`
 /// without decoding pixel buffers.
-#[cfg(any(test, not(all(target_arch = "wasm32", target_os = "unknown")), feature = "svg", feature = "lottie"))]
+#[cfg(any(test, not(all(target_arch = "wasm32", target_os = "unknown")), feature = "lottie"))]
 pub(crate) fn probe_dimensions_with_limits(bytes: &[u8], limits: ImageLimits) -> Result<(u32, u32), ImageError> {
     probe_with_limits(bytes, limits).map(|(_, dims)| dims)
 }

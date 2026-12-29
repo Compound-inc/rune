@@ -287,6 +287,27 @@ fn webp_header_bounds_vp8_vp8l_vp8x_and_nested_chunks() {
     ])).is_err());
 }
 
+#[cfg(feature = "svg")]
+#[test]
+fn svg_rasters_keep_dimension_limits_and_reject_unlisted_containers() {
+    let options = crate::svg_icon_compile_options([0, 0, 0, 255]);
+    let validate = options.raster_header_check.unwrap();
+    for (mime, bytes) in [
+        ("image/png", png_header(16, 8)),
+        ("image/jpeg", jpeg_header(0xc0, 16, 8)),
+        ("image/gif", gif_header(b"GIF89a", 16, 8)),
+        ("image/webp", riff_webp(&[(b"VP8L", &webp_vp8l_payload(16, 8))])),
+    ] {
+        assert_eq!(validate(mime, &bytes).unwrap(), (16, 8));
+        assert!(validate(mime, &bytes[..8]).is_err());
+    }
+    assert!(validate("image/png", &png_header(MAX_SIDE + 1, 1)).is_err());
+
+    let bmp = bmp_info(16, 8);
+    assert!(check(&bmp).is_ok());
+    assert!(validate("image/png", &bmp).is_err());
+}
+
 #[test]
 fn bmp_and_ico_headers_bound_dimensions_and_embedded_payloads() {
     assert!(check(&bmp_info(16, 8)).is_ok());

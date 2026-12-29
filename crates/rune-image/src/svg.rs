@@ -137,7 +137,7 @@ fn build_options(
 
     let header_check =
         Arc::new(move |_mime: &str, data: &[u8]| -> Result<(u32, u32), rune_svg::SvgError> {
-            raster_header::probe_dimensions_with_limits(data, ImageLimits::new())
+            raster_header::svg_raster_dimensions(data, ImageLimits::new())
                 .map_err(|e| rune_svg::SvgError::new(e.0))
         });
 

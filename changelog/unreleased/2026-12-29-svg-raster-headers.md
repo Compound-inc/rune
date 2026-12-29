@@ -1,0 +1,1 @@
+- **SVG** checks embedded raster bytes against its supported PNG, JPEG, GIF, and WebP formats. Other containers with misleading labels are rejected. Apps that only use SVG icons can now omit the other image header parsers.
