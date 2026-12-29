@@ -1,0 +1,1 @@
+- Keep text at its reading position when virtual rows above it resize at fractional display scales, and preserve subpixel scroll movement inside `pixel_snap(false)` content.

@@ -236,7 +236,7 @@ fn atlas_smoothing_wheel_ease_keeps_snapped_loop_step_checked_parity() {
 }
 #[test]
 fn fractional_zoom_stick_bottom_virtual_rows_hydration_and_wheel_notch_keep_parity() {
-    use crate::render::Instance;
+    use crate::render::{Instance, Kind};
     use crate::runtime::gesture_dispatch::WheelStart;
     use crate::{App, AppSpec, GrowthSpec, Mods};
 
@@ -246,7 +246,7 @@ fn fractional_zoom_stick_bottom_virtual_rows_hydration_and_wheel_notch_keep_pari
         (14.0 / 13.0, 12, false),
         (15.0 / 13.0, 12, true),
         (17.0 / 13.0, 12, false),
-        (1.25, 12, false),
+        (1.25, 12, true),
         (15.0 / 13.0, 160, true),
     ];
 
@@ -387,7 +387,7 @@ fn fractional_zoom_stick_bottom_virtual_rows_hydration_and_wheel_notch_keep_pari
             "zoom={zoom} count={count}: resting stick_bottom viewport must clear rigid_gliding",
         );
         let glyphs: Vec<_> =
-            strict.instances.iter().filter(|q| q.params[1] == KIND_GLYPH).collect();
+            strict.instances.iter().filter(|q| q.kind() == Some(Kind::Glyph)).collect();
         assert!(!glyphs.is_empty(), "zoom={zoom} count={count}: expected glyphs at rest");
         assert!(
             glyphs.iter().all(|g| g.radii[3] == 0.0),

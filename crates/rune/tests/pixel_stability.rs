@@ -7,7 +7,7 @@
 //! 5. `motion_gate`'s `pixel-jitter` rule (zero-finding verification across real fold scenarios).
 
 use rune::motion_gate::{self, Run};
-use rune::render::{KIND_GLYPH, KIND_RECT};
+use rune::render::{Instance, Kind};
 use rune::{Color, Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, el, row, text};
 
 const SCALES: [f32; 9] = [1.0, 1.1, 1.25, 1.3333334, 1.5, 1.6666666, 1.75, 1.8, 2.0];
@@ -76,18 +76,35 @@ fn fold_view(s: &FoldState, _: &mut Cx<FoldState>) -> El {
     )
 }
 
+// Spatial offsets already include ancestor translations and pixel snapping. Only the
+// quad and its local clip move. The node clip is already in window pixels.
+fn presented<S: 'static>(rt: &Runtime<S>) -> impl Iterator<Item = Instance> + '_ {
+    let nodes = rt.spatial_nodes();
+    rt.instances.iter().copied().map(|mut quad| {
+        let id = quad.spatial_id();
+        if id != 0 {
+            let node = &nodes[usize::from(id)];
+            quad = quad.with_spatial_id(0);
+            quad.translate(node.offset[0], node.offset[1]);
+            for axis in 0..2 {
+                quad.clip[axis] = quad.clip[axis].max(node.clip[axis]);
+                quad.clip[axis + 2] = quad.clip[axis + 2].min(node.clip[axis + 2]);
+            }
+        }
+        quad
+    })
+}
+
 fn rect_for_fill<S: 'static>(rt: &Runtime<S>) -> [f32; 4] {
-    rt.instances
-        .iter()
-        .find(|i| i.params[1] == KIND_RECT && i.fill[3] > 0.5)
+    presented(rt)
+        .find(|i| i.kind() == Some(Kind::Rect) && i.fill[3] > 0.5)
         .map(|i| i.rect)
         .expect("expected filled bubble rect")
 }
 
 fn glyphs_in_band<S: 'static>(rt: &Runtime<S>, y0: f32, y1: f32) -> Vec<f32> {
-    rt.instances
-        .iter()
-        .filter(|i| i.params[1] == KIND_GLYPH && i.rect[1] >= y0 && i.rect[1] <= y1)
+    presented(rt)
+        .filter(|i| i.kind() == Some(Kind::Glyph) && i.rect[1] >= y0 && i.rect[1] <= y1)
         .map(|i| i.rect[1])
         .collect()
 }
@@ -296,7 +313,7 @@ fn scaled_scroll_uses_the_layer_grid_for_both_columns() {
     for y in [12.25, 13.25] {
         rt.update(move |_, tx| tx.scroll_to_instant("outer", 0.0, y));
         rt.frame(0.0);
-        let mut stripes = rt.instances.iter().filter(|i| i.params[1] == KIND_RECT && i.fill[3] > 0.5);
+        let mut stripes = presented(&rt).filter(|i| i.kind() == Some(Kind::Rect) && i.fill[3] > 0.5);
         let first = stripes.next().unwrap();
         let second = stripes.next().unwrap();
         assert_eq!(first.rect[1], second.rect[1], "offset={y}");
@@ -336,7 +353,7 @@ fn pinned_inner_fold_does_not_move_the_line_below_it() {
         assert_eq!(rt.scroll_offset_f64("inner"), Some((0.0, 10.0)));
         // The outer viewport stopped this frame. Its pixel must survive both
         // the next repaint and every frame of the child's independent fold.
-        let line = |rt: &Runtime<bool>| rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH)
+        let line = |rt: &Runtime<bool>| presented(rt).filter(|i| i.kind() == Some(Kind::Glyph))
             .map(|i| (i.rect[1], i.clip[1], i.clip[3])).collect::<Vec<_>>();
         let rest = line(&rt);
         assert!(!rest.is_empty());
@@ -409,7 +426,7 @@ fn check_idle_nested_scroll(outlines: bool, reduced: bool) {
                 // With atlas text the rect alone misses quarter-pixel turns: compare
                 // mask page and UV as well as placement and both clip edges.
                 let mut lines = [vec![], vec![]];
-                for i in rt.instances.iter().filter(|i| i.params[1] == KIND_GLYPH) {
+                for i in presented(&rt).filter(|i| i.kind() == Some(Kind::Glyph)) {
                     // Outline padding can extend left of the column boundary.
                     let side = usize::from(i.clip[0] > 90.0 * scale);
                     // Padding and negative scroll both round half up at rest. The
@@ -477,7 +494,7 @@ fn a_fold_carries_an_inner_scroll_that_is_still_settling() {
         }
         if !moving { for _ in 0..3 { rt.frame(dt); } }
         let lines = |rt: &Runtime<(bool, Stack)>| [false, true].map(|right| {
-            rt.instances.iter().find(|i| i.params[1] == KIND_GLYPH && (i.clip[0] > 180.0) == right)
+            presented(rt).find(|i| i.kind() == Some(Kind::Glyph) && (i.clip[0] > 180.0) == right)
                 .unwrap().rect[1] - if right { 1.0 } else { 0.0 }
         });
         if !moving {
@@ -546,12 +563,43 @@ fn nested_xy_view(_: &(), _: &mut Cx<()>) -> El {
         .child(col().w_full().child(inner).child(el().h(500.0)))
 }
 
-#[test]
-fn subpixel_outer_pan_preserves_an_inner_settle_on_the_same_pixel_phase() {
-    let mut rt = Runtime::new((), nested_xy_view, (360.0, 300.0), Env::new(true, 2.0));
+fn nested_xy_runtime(scale: f32) -> Runtime<()> {
+    let mut rt = Runtime::new((), nested_xy_view, (360.0, 300.0), Env::new(true, scale));
     rt.set_font_smoothing(rune::FontSmoothing::WindfoilChromium);
     rt.text.atlas.outlines.set_support(rune::text::outline::Support::Drawn);
     rt.set_paint_keep_strict(true);
+    rt
+}
+
+#[test]
+fn nested_fast_scroll_matches_flat_paint_on_a_fractional_parent() {
+    use rune_runtime::runtime::paint::spatial::with_spatial_nodes_enabled;
+
+    let positions = |spatial| with_spatial_nodes_enabled(spatial, || {
+        let mut rt = nested_xy_runtime(1.25);
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.scroll_to_instant("outer", 0.0, 12.25));
+        rt.frame(0.0);
+        let hits = rt.core().paint.spatial.fast_scroll_hits;
+        rt.update(|_, tx| tx.scroll_to("inner", 13.25, 13.0));
+        let frames: [_; 80] = std::array::from_fn(|_| {
+            rt.frame(1.0 / 120.0);
+            assert_eq!(rt.paint_keep_mismatches(), 0);
+            rect_for_fill(&rt)
+        });
+        if spatial {
+            assert!(rt.core().paint.spatial.fast_scroll_hits > hits);
+        }
+        frames
+    });
+    for (frame, (flat, fast)) in positions(false).into_iter().zip(positions(true)).enumerate() {
+        assert_eq!(fast, flat, "frame={frame}");
+    }
+}
+
+#[test]
+fn subpixel_outer_pan_preserves_an_inner_settle_on_the_same_pixel_phase() {
+    let mut rt = nested_xy_runtime(2.0);
     rt.frame(0.0);
     let dt = 1.0 / 120.0;
     rt.update(|_, tx| tx.scroll_to("outer", 0.0, 12.25));
@@ -583,10 +631,7 @@ fn outer_scroll_takes_over_settling_inner_y_only() {
     // Both inner axes land on half pixels. Interrupt their 80 ms settle
     // with an outer pan, an instant notch, or a fast wheel ease.
     for (glide, pan) in [(false, Some(2.0)), (false, Some(2.125)), (false, Some(2.25)), (false, None), (true, None)] {
-        let mut rt = Runtime::new((), nested_xy_view, (360.0, 300.0), Env::new(true, 2.0));
-        rt.set_font_smoothing(rune::FontSmoothing::WindfoilChromium);
-        rt.text.atlas.outlines.set_support(rune::text::outline::Support::Drawn);
-        rt.set_paint_keep_strict(true);
+        let mut rt = nested_xy_runtime(2.0);
         rt.set_wheel_glide(glide);
         rt.set_wheel_curve(rune::WheelCurve::Chromium);
         rt.frame(0.0);
@@ -680,4 +725,87 @@ fn held_short_stack_is_pixel_snapped_at_rest() {
             assert_eq!(rect_for_fill(&rt)[1], expected, "scale={scale} frame={k}");
         }
     }
+}
+
+#[test]
+fn fling_touch_landing_motion_gate() {
+    use rune::{ScrollFling, TouchPhase};
+
+    fn run(scale: f32, hz: f64) -> Run<()> {
+        fn view(_: &(), _: &mut Cx<()>) -> El {
+            col().size(200.0, 200.0)
+                .child(col().key("board").size(200.0, 200.0).scroll_xy().child(
+                    col().size(640.0, 640.0).child(
+                        col().key("mark").size(24.0, 24.0).absolute(172.0, 172.0)
+                            .fill(Color::WHITE).child(text("A").key("glyph").color(Color::BLACK)),
+                    ),
+                ))
+                .child(text("Fixed").key("anchor").absolute(2.0, 2.0))
+        }
+        let mut rt = Runtime::new((), view, (200.0, 200.0), Env::new(true, scale));
+        rt.set_paint_keep_strict(true);
+        let mut run = Run::new(rt, hz);
+        run.idle(0.2);
+        run.step();
+        run
+    }
+
+    let mut cells: Vec<(String, motion_gate::Job)> = Vec::new();
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        for hz in [60.0, 120.0] {
+            for (label, velocity, decel, duration) in [
+                ("diagonal", [-45.0, -60.0], 1500.0, 0.05),
+                ("slow", [0.0, -5.0], 10.0, 0.5),
+            ] {
+                cells.push((format!("scroll-landing/{label}/scale-{scale}/{hz}hz"), Box::new(move || {
+                    let mut r = run(scale, hz);
+                    r.act("fling", |rt| rt.update(|_, tx| {
+                        tx.fling_with("board", velocity, ScrollFling::deceleration(decel));
+                    }));
+                    r.step_n((duration * hz).round() as usize - 1);
+                    let (_, y) = r.rt.scroll_offset_f64("board").unwrap();
+                    r.assert_invariant("board", y > 1.0, "fling must move the marker");
+                    r.quiet();
+                    r.play(0.7);
+                    r.rec
+                })));
+            }
+            for (axis, horizontal) in [("x", true), ("y", false)] {
+                for speed in [220.0, 253.0] {
+                    let name = format!("scroll-landing/{axis}/{speed}/scale-{scale}/{hz}hz");
+                    cells.push((name, Box::new(move || {
+                        let mut r = run(scale, hz);
+                        let pos = |t: f64| {
+                            let along = 160.0 - speed * t as f32;
+                            if horizontal { (along, 100.0) } else { (100.0, along) }
+                        };
+                        let (x, y) = pos(0.0);
+                        r.act("touch", |rt| rt.touch(1, TouchPhase::Started, x, y, 0.0));
+                        for i in 1..=10 {
+                            let t = i as f64 / hz;
+                            let (x, y) = pos(t);
+                            r.act("pan", |rt| rt.touch(1, TouchPhase::Moved, x, y, t));
+                        }
+                        let t = 10.0 / hz;
+                        let (x, y) = pos(t);
+                        let before = r.rt.scroll_offset_f64("board").unwrap();
+                        r.act("lift", |rt| rt.touch(1, TouchPhase::Ended, x, y, t + 0.005));
+                        if speed >= 250.0 {
+                            r.play(1.7);
+                            let after = r.rt.scroll_offset_f64("board").unwrap();
+                            let travel = if horizontal { after.0 - before.0 } else { after.1 - before.1 };
+                            r.assert_invariant("board", travel > 100.0, "the flick must coast");
+                        } else {
+                            let stopped = r.rt.scroll_offset_f64("board") == Some(before) && !r.rt.animating();
+                            r.assert_invariant("board", stopped, "a slow lift must stop on the release frame");
+                        }
+                        r.quiet();
+                        r.play(0.7);
+                        r.rec
+                    })));
+                }
+            }
+        }
+    }
+    motion_gate::gate_rows(cells, &[]);
 }

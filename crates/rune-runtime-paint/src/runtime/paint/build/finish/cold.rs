@@ -536,7 +536,8 @@ impl PaintBuildFinishColdCoreExt for RuntimeCore {
                 next_rigid[0] -= st.drawn_x;
             }
         }
-        self.step_node_rigid_glide(i, &pc_orig, &mut next_cold, *next_rigid, scroll_y, s);
+        super::super::spatial_scope::nested::step(self, i, &pc_orig, &mut next_cold, *next_rigid,
+            scroll_y, s, self.paint.spatial.cur_sid(), None);
         if open_cache && sc > 1e-4 {
             *dx += (r_exact[0] / s - rect_pt[0]) / sc;
             let off_y = (r_exact[1] / s - rect_pt[1]) / sc;

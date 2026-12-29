@@ -404,9 +404,6 @@ impl RuntimeCore {
                 }
                 self.scroll.scroll_motion_frame = frame_id;
                 if !active {
-                    if was_touch_coast && self.pointer.touch_scroll().is_none() {
-                        crate::runtime::hooks::paint::snap_rigid_y(&mut self.paint, id);
-                    }
                     if let Some(st) = self.scroll.scrolls.get_mut(&id) {
                         st.user_scrolling = st.user_direct
                             || !scroll_touch::coast_vel_stopped(st.coast(), was_touch_coast);
@@ -529,6 +526,9 @@ impl RuntimeCore {
                     }
                     moving = true;
                 } else {
+                    if st.coast_decel[1] > 0.0 {
+                        crate::runtime::hooks::paint::snap_rigid_y(&mut self.paint, id);
+                    }
                     st.coast_elastic[1] = false;
                     st.coast_decel[1] = 0.0;
                     if !st.snap.was_coasting(false) {

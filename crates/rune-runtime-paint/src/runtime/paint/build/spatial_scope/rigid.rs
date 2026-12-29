@@ -367,13 +367,14 @@ pub(crate) fn reconcile_rigid_scopes(rt: &mut RuntimeCore, n: usize, same_topo: 
     let (scan_flags, prev_seen, prev_inh) = (&mut k.scan_flags, &k.seen, &k.inh);
     from_scene_scratch.clear();
     let has_implicit = tree.implicit_static_count() != 0 && tree.topo_is_synced();
-    for id in paint_changed {
-        if let Some(idx) = tree.slot_of_id(*id) && idx < n {
+    // Implicit static rows can move during live layout without a Scene entry.
+    let layout_origins = if has_implicit { rt.paint.origin_moved.as_slice() } else { &[] };
+    for id in paint_changed.iter().chain(layout_origins) {
+        if let Some(idx) = tree.slot_of_id(*id) && idx < n && (scan_flags[idx] & FROM_SCENE) == 0 {
             debug_assert!(u32::try_from(idx).is_ok());
-            let was = (scan_flags[idx] & FROM_SCENE) != 0;
             scan_flags[idx] |= FROM_SCENE;
             from_scene_scratch.push(idx as u32);
-            if has_implicit && !was && tree.first_present_child(idx).is_some() {
+            if has_implicit && tree.first_present_child(idx).is_some() {
                 let mut cursor = tree.walk_present_from_skip(idx);
                 while let Some(c) = cursor.next() {
                     if c == idx { continue; }

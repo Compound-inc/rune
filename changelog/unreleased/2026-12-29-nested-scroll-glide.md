@@ -1,0 +1,1 @@
+- **Smoother nested scrolling.** Inner panes settle against their combined position, avoiding a one-pixel jump when an outer pane takes over.

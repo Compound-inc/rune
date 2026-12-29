@@ -228,6 +228,27 @@ fn tx_fling_with_horizontal_ltr_rtl_and_default_touch_parity() {
 }
 
 #[test]
+fn fractional_linear_fling_lands_both_axes_without_extra_paint_frames() {
+    for scale in [1.0, 1.25, 1.5] {
+        let mut rt = Runtime::new(BoardState::default(), board_view, (200.0, 200.0), Env::new(true, scale));
+        rt.set_paint_keep_strict(true);
+        rt.frame(0.0);
+        rt.update(|_, tx| tx.fling_with("board", [-45.0, -60.0], ScrollFling::deceleration(1500.0)));
+        assert!(rt.frame(0.0));
+        for frame in 1..=3 {
+            assert_eq!(rt.frame(DT), frame < 3, "scale={scale} frame={frame}");
+            let st = scroll_state(&rt, "board");
+            let t = frame as f64 * DT;
+            let distance = 75.0 * t - 750.0 * t * t;
+            assert!((st.x.offset - distance * 0.6).abs() < 1e-5);
+            assert!((st.offset - distance * 0.8).abs() < 1e-5);
+        }
+        assert!(!rt.frame(DT));
+        assert_eq!(rt.paint_keep_mismatches(), 0);
+    }
+}
+
+#[test]
 fn tx_fling_with_2d_scroll_xy_diagonal_travels_straight_line_and_stops_simultaneously() {
     let mut rt = Runtime::new(BoardState::default(), board_view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);

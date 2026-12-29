@@ -1,0 +1,1 @@
+- Slow touch drags now hold their last painted position on lift, and constant-deceleration flings on either axis finish without extra animation frames at fractional offsets.

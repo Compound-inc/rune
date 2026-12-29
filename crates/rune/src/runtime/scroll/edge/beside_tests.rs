@@ -717,6 +717,9 @@ fn fade_beside_sticky_insets_scrolling_parent_row_paint_and_preserves_viewport_b
             tx.scroll_to_instant("direct", 120.0, 0.0);
         });
         rt.frame(0.0);
+        for key in ["scroll", "direct"] {
+            assert_eq!(rt.scroll_offset_f64(key), Some((120.0, 0.0)), "{key} must scroll");
+        }
     }
     for (scale, insts) in [(1.0_f32, &rt_1x.core().instances), (2.0_f32, &rt_2x.core().instances)] {
         let band_rect = insts
@@ -733,7 +736,16 @@ fn fade_beside_sticky_insets_scrolling_parent_row_paint_and_preserves_viewport_b
             .iter()
             .find(|i| i.kind() == Some(crate::render::Kind::Rect) && is_rgb(i, true, true, false))
             .expect("direct viewport bg");
-        assert_eq!(direct_bg.clip[0], 0.0, "viewport's own stationary fill must not be inset");
+        let [x, y, w, h] = direct_bg.rect;
+        let [left, top, right, bottom] = direct_bg.clip;
+        assert_eq!(direct_bg.rect, [0.0, 60.0 * scale, 300.0 * scale, 40.0 * scale]);
+        assert_eq!(
+            [x.max(left), y.max(top), (x + w).min(right), (y + h).min(bottom)],
+            [0.0, 60.0 * scale, 300.0 * scale, 100.0 * scale],
+            "viewport's own stationary fill must not be inset at scale {scale}",
+        );
+        assert_eq!(direct_bg.fill[3], 1.0);
+        assert_eq!(crate::render::unpack_fade(direct_bg.fade).0, [0.0; 4]);
     }
 
     let scaled = rt_1x.paint_at_scale(2.0).expect("paint_at_scale(2.0)");

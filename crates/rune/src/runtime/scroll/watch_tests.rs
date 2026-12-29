@@ -870,6 +870,8 @@ fn follow_keeps_delivers_identical_post_keep_scroll_pos_to_sync_and_stateful_obs
     rt.frame(0.0);
     rt.update(|_, tx| tx.scroll_to_instant("scroll", 0.0, 300.0));
     rt.frame(1.0 / 120.0);
+    let mut previous = *rt.state.tx_log.last().unwrap();
+    let anchor = y(&rt, "tail");
     sync_log.borrow_mut().clear();
     rt.state.tx_log.clear();
 
@@ -879,17 +881,26 @@ fn follow_keeps_delivers_identical_post_keep_scroll_pos_to_sync_and_stateful_obs
     for _ in 0..80 {
         let prev_len = rt.state.tx_log.len();
         rt.frame(1.0 / 120.0);
+        assert_eq!(y(&rt, "tail"), anchor, "the kept row must stay on screen at the same position");
         if rt.state.tx_log.len() > prev_len {
-            moved_frames += 1;
             let last_sync = sync_log.borrow().last().copied().unwrap();
             let last_tx = *rt.state.tx_log.last().unwrap();
             assert_eq!(last_sync, last_tx, "sync and stateful observers must match post-follow_keeps()");
-            assert_eq!(last_tx.source, ScrollSource::Programmatic);
+            if last_tx.offset != previous.offset {
+                moved_frames += 1;
+                assert_eq!(last_tx.source, ScrollSource::Programmatic);
+            } else {
+                // Growth can finish changing max after the kept row has reached its final offset.
+                assert!(last_tx.max[1] > previous.max[1]);
+                assert_eq!(last_tx.source, ScrollSource::None);
+            }
             assert!((y(&rt, "marker") + last_tx.offset[1]).abs() < 0.05);
+            previous = last_tx;
         }
     }
     assert!(moved_frames >= 3, "expected multi-frame follow_keeps motion, got {moved_frames}");
-    assert!(rt.state.tx_log.last().unwrap().offset[1] > 380.0);
+    assert_eq!(previous.offset, [0.0, 393.0]);
+    assert_eq!(previous.max, [0.0, 565.0]);
 }
 
 #[test]

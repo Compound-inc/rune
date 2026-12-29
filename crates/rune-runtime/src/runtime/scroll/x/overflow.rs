@@ -197,16 +197,17 @@ impl RuntimeCore {
         let land_wheel = !self.wheel_glides();
         let track_hand = self.tracks_hand_scroll_hover();
         let allow_rubber = self.allows_rubber_band(id, true);
-        let keep_reduced = self
-            .scroll
-            .scrolls
-            .get(&id)
-            .is_some_and(|st| st.coast_keep_reduced[0]);
+        let (keep_reduced, linear_coast) = self.scroll.scrolls.get(&id).map_or((false, false), |st| {
+            (st.coast_keep_reduced[0], st.coast_elastic[0] && st.coast_decel[0] > 0.0)
+        });
         let instant = (self.reduced_motion && !keep_reduced) || self.settled;
         let (moving, hand_stepped, scroll_motion) = self.scroll.step_x_state(
             id, overflow, dt, catch_up, scale, land_wheel, self.clock, track_hand, allow_rubber,
             instant, self.settled, shared_t_stop,
         );
+        if linear_coast && !moving {
+            crate::runtime::hooks::paint::snap_rigid_x(&mut self.paint, id);
+        }
         if moving || hand_stepped || scroll_motion {
             self.scroll.scroll_motion_frame = self.frame.last_outer_frame_id();
         }

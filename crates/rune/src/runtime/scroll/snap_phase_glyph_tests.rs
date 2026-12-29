@@ -1,6 +1,6 @@
 use std::{cell::Cell, rc::Rc};
 
-use super::{combine_phase_px, pair_phase_px, wrap_phase_px};
+use super::{combine_phase_px, glyph_ys, pair_phase_px, wrap_phase_px};
 use crate::{Cx, El, Env, GrowthSpec, Runtime, ScrollPos, ScrollSpec, col, el, text};
 
 struct ReproState {
@@ -46,12 +46,6 @@ fn make_runtime(scale: f32, pb: f32, inset_y: f32) -> Runtime<ReproState> {
     );
     rt.frame(0.0);
     rt
-}
-
-fn glyph_ys<S: 'static>(rt: &Runtime<S>) -> Vec<f32> {
-    let sn = rt.spatial_nodes();
-    rt.instances.iter().filter(|q| q.kind() == Some(crate::render::Kind::Glyph))
-        .map(|q| q.rect[1] + sn.get(usize::from(q.spatial_id())).map_or(0.0, |n| n.offset[1])).collect()
 }
 
 fn sample_glyphs(rt: &Runtime<ReproState>) -> (f32, Vec<f32>) {

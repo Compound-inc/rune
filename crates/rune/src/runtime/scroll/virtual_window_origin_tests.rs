@@ -131,6 +131,7 @@ fn start(tail: f32, lazy: bool, outer_lazy: bool, snap: bool) -> Runtime<State> 
         scroll: Rc::default(),
     };
     let mut rt = Runtime::new(s, view, (300., 1030.), Env::new(true, SCALE));
+    rt.set_paint_keep_strict(true);
     rt.frame(0.0);
     rt.update(move |s, tx| {
         s.shape.tail = tail;
@@ -188,22 +189,20 @@ fn sample(rt: &Runtime<State>, pinned: bool) -> Sample {
         let element = get(key);
         assert!(element.visible[3] > 15., "probe must remain visible");
         let [x, y, w, h] = element.rect.map(|p| p * SCALE);
-        let mut quads = rt.instances.iter().filter(|q| {
-            let [a, b, c, d] = q.rect;
-            q.kind() == crate::render::Kind::from_f32(kind)
-                && ((a + c / 2.) - (x + w / 2.)).abs() < 2.
+        let mut quads = super::window_rects(rt, kind).filter(|&[a, b, c, d]| {
+            ((a + c / 2.) - (x + w / 2.)).abs() < 2.
                 && ((b + d / 2.) - (y + h / 2.)).abs() < 2.
         });
         let q = quads.next().expect("probe paint instance");
         assert!(quads.next().is_none(), "ambiguous probe instance");
-        q.rect[1]
+        q[1]
     };
     Sample {
         head: first.target[1] - list.target[1],
         target_y: get("svg").target[1],
         offset: p.offset[1],
-        svg_y: paint_y("svg", KIND_GLYPH),
-        solid_y: paint_y("solid", KIND_RECT),
+        svg_y: paint_y("svg", crate::render::Kind::Glyph),
+        solid_y: paint_y("solid", crate::render::Kind::Rect),
     }
 }
 
@@ -218,6 +217,13 @@ fn same_screen(a: &Sample, b: &Sample, growth: f32) {
 
 #[test]
 fn virtual_window_is_not_visible_motion() {
+    let stationary = |rt: &mut Runtime<State>, initial: &Sample, pinned, name: &str| {
+        for frame in 0..40 {
+            rt.frame(1. / 60.);
+            assert_eq!(rt.paint_keep_mismatches(), 0);
+            assert_eq!(delta(initial, &sample(rt, pinned)), [0.; 2], "{name}: frame {frame}");
+        }
+    };
     let mut failures = Vec::new();
     for (name, lazy, outer_lazy, snap, tail, overscan, growth) in [
         ("inner window moves, outer eager", true, false, false, 64., 2., GROWTH),
@@ -237,7 +243,7 @@ fn virtual_window_is_not_visible_motion() {
                 s.shape.overscan = overscan;
             });
         }
-        advance(&mut rt);
+        stationary(&mut rt, &initial, true, name);
         let forward = sample(&rt, true);
         same_screen(&initial, &forward, growth);
         if ["same mount start", "eager inner", "no change"].contains(&name) {
@@ -251,7 +257,7 @@ fn virtual_window_is_not_visible_motion() {
                 s.shape.overscan = 2.;
             });
         }
-        advance(&mut rt);
+        stationary(&mut rt, &initial, true, name);
         let reverse = sample(&rt, true);
         same_screen(&initial, &reverse, 0.);
         if delta(&initial, &forward) != [0.; 2] {
@@ -267,7 +273,7 @@ fn virtual_window_is_not_visible_motion() {
     advance(&mut detached);
     let a = sample(&detached, false);
     detached.update(|s, _| s.shape.overscan = 1.);
-    advance(&mut detached);
+    stationary(&mut detached, &a, false, "detached mount window");
     let b = sample(&detached, false);
     same_screen(&a, &b, 0.);
     assert_ne!(a.head, b.head);
@@ -283,8 +289,13 @@ fn virtual_window_is_not_visible_motion() {
         s.shape.expanded = true;
         s.shape.overscan = 1.;
     });
-    advance(&mut control);
-    advance(&mut reflow);
+    for frame in 0..40 {
+        control.frame(1. / 60.);
+        reflow.frame(1. / 60.);
+        assert_eq!(control.paint_keep_mismatches(), 0);
+        assert_eq!(reflow.paint_keep_mismatches(), 0);
+        assert_eq!(delta(&sample(&control, true), &sample(&reflow, true)), [0.; 2], "tail growth: frame {frame}");
+    }
     let a = sample(&control, true);
     let b = sample(&reflow, true);
     assert_eq!(a.offset - baseline.offset, 64.);

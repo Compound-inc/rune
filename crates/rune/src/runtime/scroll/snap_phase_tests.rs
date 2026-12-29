@@ -402,6 +402,7 @@ fn detached_virtual_list_stays_pixel_stable_when_rows_above_reflow() {
             .key("stack")
             .w_full()
             .growth(GrowthSpec::default())
+            .virtual_overscan(2.0, 0.25)
             .virtual_rows(
                 60,
                 28.0,
@@ -440,29 +441,35 @@ fn detached_virtual_list_stays_pixel_stable_when_rows_above_reflow() {
 
     for scale in [1.25f32, 1.5] {
         let mut rt = Runtime::new(St { top_h: 28.0, next_h: 28.0 }, view, (320.0, 300.0), Env::new(true, scale));
+        rt.set_paint_keep_strict(true);
         rt.frame(0.0);
-        // Scroll up so row 35 sits in mounted overscan just above the visible viewport.
+        // Detach from the tail with row 35 in the two-viewport overscan.
         rt.wheel(150.0, 150.0, 6.0);
         for _ in 0..30 { rt.frame(1.0 / 60.0); }
-        let scroll_off = |rt: &Runtime<St>| rt.core().scroll.scrolls.values().next().unwrap().offset;
-        let off0 = scroll_off(&rt);
-        let glyph_ys = |rt: &Runtime<St>| -> Vec<f32> {
-            rt.instances.iter().filter(|i| i.kind() == Some(crate::render::Kind::Glyph)).map(|i| i.rect[1]).collect()
+        let sample = |rt: &Runtime<St>, h| {
+            assert_eq!(rt.scroll_pinned("scroll"), Some(false));
+            assert_eq!(rt.paint_keep_mismatches(), 0);
+            let els = rt.elements();
+            let get = |key: &str| els.iter().find(|e| !e.exiting && e.key.as_deref() == Some(key)).unwrap();
+            let above = get("r35");
+            assert_eq!(above.rect[3], h);
+            assert!(above.rect[1] + h <= get("scroll").rect[1]);
+            let reader = get("r51");
+            assert!(reader.visible[3] > 0.0);
+            (rt.scroll_offset_f64("scroll").unwrap().1, reader.rect, glyph_ys(rt))
         };
-        let base = glyph_ys(&rt);
+        let (off0, reader, base) = sample(&rt, 28.0);
         assert!(!base.is_empty());
-        let mut saw_shift = false;
         for h in [49.0, 70.0, 35.0, 28.0] {
             rt.state.next_h = h;
             rt.pointer_down(5.0, 5.0);
             rt.pointer_up(5.0, 5.0);
             rt.frame(1.0 / 60.0);
-            if (scroll_off(&rt) - off0).abs() > 1.0 {
-                saw_shift = true;
-            }
-            assert_eq!(glyph_ys(&rt), base, "scale {scale} top_h {h}: detached virtual rows bounced");
+            let (offset, rect, glyphs) = sample(&rt, h);
+            assert_eq!(offset - off0, f64::from(h - 28.0), "scale {scale} top_h {h}: anchor shift");
+            assert_eq!(rect, reader, "scale {scale} top_h {h}: reading row moved");
+            assert_eq!(glyphs, base, "scale {scale} top_h {h}: detached virtual rows bounced");
         }
-        assert!(saw_shift, "scale {scale}: row 35 resize did not trigger detached anchor shift");
     }
 }
 

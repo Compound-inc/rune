@@ -107,6 +107,7 @@ fn start(cfg: Config, shape: Shape) -> Runtime<State> {
         (300., 420.),
         Env::new(true, scale),
     );
+    rt.set_paint_keep_strict(true);
     rt.frame(0.);
     if cfg.case == Detached {
         rt.update(|_, tx| tx.scroll_to_y("outer", 290.));
@@ -145,8 +146,7 @@ fn sample(rt: &Runtime<State>) -> Sample {
     let ink = els.iter().find(|e| e.key.as_deref() == Some("ink")).unwrap();
     let spacer = els.iter().find(|e| e.key.as_deref() == Some("spacer")).unwrap();
     assert!(ink.rect[3] > 0. && ink.visible[3] >= ink.rect[3] - 0.01);
-    let glyphs: Vec<_> =
-        rt.instances.iter().filter(|q| q.kind() == Some(crate::render::Kind::Glyph)).map(|q| q.rect[1]).collect();
+    let glyphs = super::glyph_ys(rt);
     assert_eq!(glyphs.len(), 10, "the label must remain painted: {ink:?}");
     assert_eq!(rt.paint_keep_mismatches(), 0);
     Sample {
@@ -328,6 +328,58 @@ fn compensated_pinned_reflow_keeps_detached_reading_anchor() {
         assert!(
             (after.offset - before.offset - f64::from(outer)).abs() * f64::from(cfg.scale) < 0.04
         );
+    }
+}
+
+#[test]
+fn detached_spatial_reflow_keeps_glyphs_still() {
+    fn view(_: &f32, _: &mut Cx<f32>) -> El {
+        let rows = col()
+            .w_full()
+            .growth(GrowthSpec::default())
+            .virtual_overscan(2.0, 0.25)
+            .virtual_rows(
+                60,
+                28.0,
+                |_: &f32, i| format!("r{i}").into(),
+                |h, i| {
+                    let r = col().w_full().h(if i == 35 { *h } else { 28.0 });
+                    if i == 51 { r.child(text("Fixed title")) } else { r }
+                },
+            );
+        col().pt(45.0).child(
+            col().key("scroll").size(300.0, 255.0).scroll(ScrollSpec::stick_bottom()).child(rows),
+        )
+    }
+    for scale in [1.1, 1.25, 1.3333334, 1.5, 1.667, 1.75, 1.8, 1.98, 2.0, 2.25] {
+        let mut rt = Runtime::new(28.0, view, (320.0, 300.0), Env::new(true, scale));
+        rt.set_paint_keep_strict(true);
+        rt.frame(0.0);
+        rt.wheel(150.0, 150.0, 6.0);
+        for _ in 0..30 { rt.frame(1.0 / 60.0); }
+        let anchor_y = |rt: &Runtime<f32>| {
+            let els = rt.elements();
+            let row = els.iter().find(|e| !e.exiting && e.key.as_deref() == Some("r51")).unwrap();
+            assert!(row.visible[3] > 27.0);
+            row.rect[1]
+        };
+        let y = anchor_y(&rt);
+        let baseline = super::glyph_ys(&rt);
+        assert_eq!(baseline.len(), 10);
+        let offset = rt.scroll_offset_f64("scroll").unwrap().1;
+        for h in [49.0, 70.0, 35.0, 28.0] {
+            rt.update(move |state, tx| {
+                *state = h;
+                tx.instant();
+            });
+            rt.frame(1.0 / 60.0);
+            assert_eq!(rt.paint_keep_mismatches(), 0);
+            assert_eq!(rt.scroll_pinned("scroll"), Some(false));
+            assert!(rt.has_non_identity_spatial_nodes(), "scale={scale}, h={h}");
+            assert_eq!(rt.scroll_offset_f64("scroll").unwrap().1 - offset, f64::from(h - 28.0));
+            assert!((anchor_y(&rt) - y).abs() * scale < 0.04, "scale={scale}, h={h}");
+            assert_eq!(super::glyph_ys(&rt), baseline, "scale={scale}, h={h}");
+        }
     }
 }
 

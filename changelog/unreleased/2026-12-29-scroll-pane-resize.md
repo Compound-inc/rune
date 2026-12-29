@@ -1,0 +1,1 @@
+- **Steadier scrolling panes during resize.** Vertical panes follow their parent’s horizontal pixel alignment, and rows that move as a group can reuse their painted contents.

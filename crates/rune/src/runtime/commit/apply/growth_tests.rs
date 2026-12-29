@@ -264,11 +264,31 @@ fn parallel_horizontal_container_caps_nested_deficit_by_tallest_sibling() {
         !rt.core().motion.stacks.get(&outer_stack_id).unwrap().nested_deficits.contains_key(&outer_row_id),
         "zero parallel deficit must not populate nested_deficits"
     );
-    assert!(
-        (rt.core().paint.row_h_at(outer_row_idx) - 200.0).abs() <= 1e-3,
-        "outer row must stay 200.0 pt tall, got {}",
-        rt.core().paint.row_h_at(outer_row_idx)
-    );
+    let sibling = rt.tree.find_slot(|n| n.named("tall-sib")).unwrap();
+    let fold = rt.tree.find_slot(|n| n.named("inner-fold")).unwrap();
+    let mut saw_intermediate = false;
+    for frame in 0..=90 {
+        if frame > 0 {
+            rt.frame(1.0 / 60.0);
+        }
+        let paint = &rt.core().paint;
+        let fold_h = paint.drawn[fold][3];
+        if frame == 0 {
+            assert!((fold_h - 20.0).abs() <= 1e-3, "inner fold must start at 20 pt, got {fold_h}");
+        }
+        saw_intermediate |= fold_h > 20.0 && fold_h < 100.0;
+        for slot in [outer_row_idx, sibling] {
+            let height = paint.drawn[slot][3];
+            assert!((height - 200.0).abs() <= 1e-3, "frame {frame}: expected 200 pt, got {height}");
+        }
+        assert!(paint.row_mask_at(outer_row_idx) < 0.0, "outer row must not mask its sibling");
+        if !rt.animating {
+            break;
+        }
+    }
+    assert!(saw_intermediate, "the inner fold must animate through an intermediate height");
+    assert!(!rt.animating, "inner fold must settle");
+    assert!((rt.core().paint.drawn[fold][3] - 100.0).abs() <= 1e-3);
 }
 
 #[test]

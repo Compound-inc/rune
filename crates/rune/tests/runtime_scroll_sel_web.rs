@@ -82,6 +82,29 @@ pub mod runtime {
             use super::*;
             #[allow(unused_imports)]
             pub use rune_runtime::runtime::scroll::drawn::*;
+
+            // Spatial scroll stores the window translation separately from the local paint rect.
+            fn window_rects<S: 'static>(
+                rt: &crate::Runtime<S>,
+                kind: crate::render::Kind,
+            ) -> impl Iterator<Item = [f32; 4]> + '_ {
+                let nodes = rt.spatial_nodes();
+                rt.instances().iter().filter(move |q| q.kind() == Some(kind)).map(move |q| {
+                    let mut rect = q.rect;
+                    let id = usize::from(q.spatial_id());
+                    if id != 0 {
+                        let [dx, dy] = nodes[id].offset;
+                        rect[0] += dx;
+                        rect[1] += dy;
+                    }
+                    rect
+                })
+            }
+
+            fn glyph_ys<S: 'static>(rt: &crate::Runtime<S>) -> Vec<f32> {
+                window_rects(rt, crate::render::Kind::Glyph).map(|r| r[1]).collect()
+            }
+
             #[path = "scroll/snap_phase_glyph_tests.rs"]
             mod snap_phase_glyph_tests;
             #[path = "scroll/snap_phase_matrix_tests.rs"]

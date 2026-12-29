@@ -143,6 +143,14 @@ fn scroll_driver_velocity_x(motion: XMotion) -> Option<(f64, bool)> {
     }
 }
 
+fn linear_stop(pos: f64, max: f64, velocity: f32, decel: f32) -> Option<f64> {
+    if decel <= 0.0 || !(0.0..=max).contains(&pos) {
+        return None;
+    }
+    let stop = pos + crate::runtime::scroll::snap::fling_distance_decel(velocity, decel);
+    (0.0..=max).contains(&stop).then_some(stop)
+}
+
 impl PaintBuildScrollPoseRigidCoreExt for RuntimeCore {
     /// Whether growth stack `id` currently has active row growth, climbs, or slides.
     #[inline]
@@ -393,11 +401,20 @@ impl PaintBuildScrollPoseRigidCoreExt for RuntimeCore {
                     && !direct_y
                     && !hold_corr_y
                     && self.paint.pixel_snap.or_init().has_held_target_rigid_y(id);
-                let target_raw_y = if target_y_end
+                // A finite fling should reach its resting pixel while still moving, even if
+                // the final few physics steps cover less than one subpixel.
+                let stop_x = linear_stop(st.x.offset, st.x.max, st.x.coast(), st.coast_decel[0]);
+                let target_raw_x = stop_x.map(|stop| {
+                    let now = grid(st.x.shift() as f32, s);
+                    let end = grid(-st.x.toward(stop) as f32, s);
+                    pixel_snap::quantize_px((next_rigid[0] + (now - end)) * s)
+                });
+                let stop_y = linear_stop(st.offset, st.max, st.coast(), st.coast_decel[1]);
+                let target_raw_y = if (target_y_end || stop_y.is_some())
                     && let Some(drawn_now) = drawn_y
                 {
-                    let target_offset = self
-                        .viewport_fold_hold_target_y(i, st)
+                    let target_offset = stop_y
+                        .or_else(|| self.viewport_fold_hold_target_y(i, st))
                         .or_else(|| self.viewport_pinned_aim_y(i, st))
                         .unwrap_or_else(|| st.laid().unwrap_or(st.max));
                     let target_drawn = crate::runtime::scroll::drawn::grid_f64(target_offset, s);
@@ -488,14 +505,30 @@ impl PaintBuildScrollPoseRigidCoreExt for RuntimeCore {
                     [fast_x_driver, fast_y_driver],
                     [fast_x_direct, fast_y_direct],
                 );
+                // Each direct touch position can be the last one. Align it on the drag frame
+                // so lifting a stationary finger never displaces content or glyphs.
+                let finger = touch_scroll.filter(|ts| {
+                    ts.id() == id
+                        && matches!(ts, crate::runtime::scroll::touch::TouchScroll::Dragging { .. })
+                        && !self.scroll.trackpad_state().holds_viewport(id, ts.horizontal(), touch_scroll)
+                });
+                let pan_x = finger.is_some_and(|ts| ts.horizontal())
+                    && (0.0..=st.x.max).contains(&st.x.offset) && !pcold.rigid_gliding[0];
+                let pan_y = finger.is_some_and(|ts| !ts.horizontal())
+                    && (0.0..=st.max).contains(&st.offset) && !pcold.rigid_gliding[1];
                 let (corr, gliding) = self.paint.pixel_snap.or_insert().rigid_glide_scroll(
                     id,
                     raw,
                     [x_driven && !fast_scroll_x, y_driven && !fast_scroll_y && !rest_held_target_y],
                     [false, direct_y && !fast_scroll_y && !rest_held_target_y],
-                    [false, reflow_only_y || rest_held_target_y],
-                    [false, hold_corr_y && !rest_held_target_y],
-                    [None, target_raw_y],
+                    // Moving a vertical pane sideways during layout should preserve
+                    // the parent's X snap or glide.
+                    [!n.scroll_axes.x(), reflow_only_y || rest_held_target_y],
+                    [
+                        pan_x || (target_raw_x.is_some() && !fast_scroll_x),
+                        pan_y || (hold_corr_y && !rest_held_target_y) || (stop_y.is_some() && !fast_scroll_y),
+                    ],
+                    [pan_x.then_some(raw[0]).or(target_raw_x), pan_y.then_some(raw[1]).or(target_raw_y)],
                     !fingers_held,
                 );
                 self.paint.pixel_snap.or_insert().set_independent_y(id, independent);

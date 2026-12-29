@@ -728,6 +728,14 @@ impl RuntimeCore {
                             let was_moving = v0.abs() > 1.0 || before != edge || moving;
                             let _ = mode::step(&mut st.mode, ModeEvent::Coast { moving: was_moving, source });
                             if horizontal { st.x.set_coast(v); } else if v != 0.0 { st.mode = st.mode.to_momentum(v); } else { st.halt(); }
+                            // Land on the last moving frame. Snapping a previously painted, stationary pan would jump on lift.
+                            if touch_origin && !moving && (moved || st.user_direct) {
+                                if horizontal {
+                                    crate::runtime::hooks::paint::snap_rigid_x(&mut self.paint, id);
+                                } else {
+                                    crate::runtime::hooks::paint::snap_rigid_y(&mut self.paint, id);
+                                }
+                            }
                             break 'coast (moving, moved && track_hand && dt > 0.0);
                         }
                         let host_impact = curve == StretchCurve::HostTrackpad
