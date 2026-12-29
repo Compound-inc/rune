@@ -98,8 +98,9 @@ fn mixed_script_variable_font_rtl_hit_performs_zero_per_run_allocations() {
     let mut shaper = Shaper::new();
     let mut builder = ShapedParagraphBuilder::new(high_text.len() as u32, high_analysis.paragraph_level(), true);
 
-    // Warm all shaper caches, scratch buffers, and builder Vec capacities against `high_text`.
-    for _ in 0..2 {
+    // Each plan builds its GPOS pair tables after 128 glyphs. Six passes over six repetitions
+    // warm even the four-letter scripts (6 × 6 × 4 = 144) before counting cache hits.
+    for _ in 0..6 {
         clear_builder(&mut builder, high_text.len());
         shaper.shape_into(&high_text, &high_analysis, &high_flat, &[], &col, &mut builder);
     }

@@ -395,6 +395,9 @@ impl FontState {
             let mono = if needs_mono { Some(FontSource::Preloaded(try_cached_family_entries(fallback::MONO_SCRIPT_FAMILIES)?)) } else { None };
             Some((FontSource::Preloaded(entries), mono))
         });
+        // A synthetic Windows font directory must not inherit the host's cached script fonts.
+        #[cfg(all(any(test, feature = "test-hooks"), not(target_arch = "wasm32")))]
+        let cached = cached.filter(|_| self.fallbacks.windows_fast.test_fonts_dir.is_none());
         #[cfg(any(windows, all(any(test, feature = "test-hooks"), not(target_arch = "wasm32"))))]
         let primary_covered = cached.is_none() && self.ensure_async_enabled() && self.try_sync_windows_script_primary(index, ch);
         #[cfg(not(any(windows, all(any(test, feature = "test-hooks"), not(target_arch = "wasm32")))))]

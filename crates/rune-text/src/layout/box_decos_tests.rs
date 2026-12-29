@@ -814,14 +814,16 @@ fn span_box_decorations_linear_visits_and_bit_exact_parity_across_ltr_rtl_and_bi
         }
     }
 
-    // 3. Zero-padding span boxes + underline brush spans genuinely split one shaped Run into many
-    //    GlyphRuns sharing the same `run().index()`: cluster visits must remain O(G) (no O(S * G)).
+    // 3. Underlines only affect paint. Restating the base weight assigns each chip a span ID
+    //    without changing its font, so many GlyphRuns share one shaped Run. Visits must stay linear.
     let zero_pad_style = SpanBox::new().bg(KEY_BG).border(RING, 1.0).corners([4.0; 4]);
     let zero_pad_runs: Vec<SpanBoxRun> = runs.iter().map(|r| SpanBoxRun { style: zero_pad_style, ..*r }).collect();
     let brush_spans: Vec<Span> = zero_pad_runs
         .iter()
         .enumerate()
-        .map(|(i, r)| Span::new(r.start as usize, r.end as usize).underline(if i % 2 == 0 { OVER_C } else { UNDER_C }))
+        .map(|(i, r)| Span::new(r.start as usize, r.end as usize)
+            .weight(style.weight)
+            .underline(if i % 2 == 0 { OVER_C } else { UNDER_C }))
         .collect();
     let split_input = TextInput {
         content: &src, spans: &brush_spans, blocks: &[], code_block: crate::CodeBlockLayout::DEFAULT,

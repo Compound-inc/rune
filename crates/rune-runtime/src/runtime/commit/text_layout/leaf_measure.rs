@@ -917,7 +917,7 @@ mod tests {
                 .child(el().h(20.0))
         }
         let _ = take_lay_out_text_calls();
-        let mut rt = Runtime::with_text((), start_view, (300.0, 200.0), Env::new(true, 1.0), make_ts());
+        let mut rt = Runtime::with_text((), start_view, (240.0, 200.0), Env::new(true, 1.0), make_ts());
         rt.frame(0.0);
         assert_eq!(take_lay_out_text_calls(), 0, "matching wrapped PerformLayout Single must skip lay_out_text");
         assert_eq!(rt.core().text.cached_layout_count(), 1);

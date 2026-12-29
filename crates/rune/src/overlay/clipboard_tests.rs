@@ -135,6 +135,8 @@ impl Drop for WireShutdownGuard {
 }
 
 struct MockCompositor {
+    // Fields drop in declaration order. The clipboard proxies borrow the host display even on unwind.
+    _shutdown: WireShutdownGuard,
     host: Connection,
     host_queue: rune_wayland::EventQueue<HostState>,
     host_globals: Option<rune_wayland::globals::GlobalList>,
@@ -150,7 +152,6 @@ struct MockCompositor {
     reqs: Arc<Mutex<Vec<WireReq>>>,
     req_rx: mpsc::Receiver<WireReq>,
     server_thread: Option<std::thread::JoinHandle<std::io::Result<()>>>,
-    _shutdown: WireShutdownGuard,
 }
 
 impl MockCompositor {
@@ -312,6 +313,7 @@ impl MockCompositor {
         ));
 
         Ok(Some(Self {
+            _shutdown: shutdown,
             host,
             host_queue,
             host_globals: Some(host_globals),
@@ -327,7 +329,6 @@ impl MockCompositor {
             reqs,
             req_rx,
             server_thread: Some(server_thread),
-            _shutdown: shutdown,
         }))
     }
 
@@ -513,7 +514,6 @@ fn wayland_overlay_copy_survives_close_serves_send_and_frees_on_cancelled_with_z
     // Keyboard focus and Ctrl+C serial on the overlay surface.
     mock.send_keyboard_enter(76)?;
     mock.send_keyboard_key(77, 46, true)?;
-    host_read_once(&mock.host);
 
     let copy_ok = Arc::new(AtomicBool::new(false));
     let copy_ok_cb = Arc::clone(&copy_ok);
@@ -568,7 +568,6 @@ fn wayland_overlay_copy_survives_close_serves_send_and_frees_on_cancelled_with_z
     drop(handle);
     drop(overlay_host);
     mock.send_keyboard_leave(78)?;
-    host_read_once(&mock.host);
     let mut no_hosts: Vec<Option<Box<dyn AnyHost>>> = Vec::new();
     wayland_wake::dispatch_pending_queues(&mut no_hosts);
     assert!(drop_wire::owns_clipboard(), "owned wl_data_source must outlive closing the overlay");
@@ -614,7 +613,6 @@ fn wayland_pointer_copy_replacement_destroys_old_source_and_ignores_stale_cancel
 
     mock.send_pointer_enter(87)?;
     mock.send_pointer_button(88, true)?;
-    host_read_once(&mock.host);
 
     let lost1 = Arc::new(AtomicUsize::new(0));
     let lost1_cb = Arc::clone(&lost1);
@@ -626,9 +624,8 @@ fn wayland_pointer_copy_replacement_destroys_old_source_and_ignores_stale_cancel
     assert_eq!(ser1, 88);
     assert_eq!(lost1.load(Ordering::Acquire), 0);
 
-    // Replace with second focused write on pointer release serial 89.
     mock.send_pointer_button(89, false)?;
-    host_read_once(&mock.host);
+    assert_eq!(serial_wire::latest_input(mock.display_ptr).map(|input| input.serial), Some(89));
     let lost2 = Arc::new(AtomicUsize::new(0));
     let lost2_cb = Arc::clone(&lost2);
     let offer2 = ClipboardOffer::new()
@@ -636,7 +633,7 @@ fn wayland_pointer_copy_replacement_destroys_old_source_and_ignores_stale_cancel
         .on_lost(move || { lost2_cb.fetch_add(1, Ordering::AcqRel); });
     assert!(drop_wire::try_write_focused(&offer2, false));
     let (src2, ser2) = mock.wait_set_selection();
-    assert_eq!(ser2, 89);
+    assert_eq!(ser2, ser1, "selection must keep the pointer press serial after release");
     assert_ne!(src1, src2);
     mock.wait_destroy_source(src1);
     assert_eq!(lost1.load(Ordering::Acquire), 1, "superseded offer must fire on_lost once");
@@ -681,14 +678,12 @@ fn wayland_unfocused_write_falls_back_without_firing_on_lost() -> std::io::Resul
     // Key without prior wl_keyboard.enter followed by wl_keyboard.leave clears stale serial.
     mock.send_keyboard_key(55, 46, true)?;
     mock.send_keyboard_leave(56)?;
-    host_read_once(&mock.host);
     assert!(!drop_wire::try_write_focused(&offer, false), "post-keyboard-leave must fall back");
     assert_eq!(lost.load(Ordering::Acquire), 0);
 
     // Pointer button without prior wl_pointer.enter followed by wl_pointer.leave clears stale serial.
     mock.send_pointer_button(57, true)?;
     mock.send_pointer_leave(58)?;
-    host_read_once(&mock.host);
     assert!(!drop_wire::try_write_focused(&offer, false), "post-pointer-leave must fall back");
     assert_eq!(lost.load(Ordering::Acquire), 0);
 
@@ -707,7 +702,6 @@ fn wayland_dead_display_skips_clipboard_proxy_destroy_and_release() -> std::io::
 
     mock.send_keyboard_enter(90)?;
     mock.send_keyboard_key(91, 46, true)?;
-    host_read_once(&mock.host);
 
     let offer = ClipboardOffer::new().text("before disconnect");
     assert!(drop_wire::try_write_focused(&offer, false));
@@ -758,7 +752,6 @@ fn wayland_compositor_eof_abandons_owned_clipboard_cleanly() -> std::io::Result<
 
     mock.send_keyboard_enter(100)?;
     mock.send_keyboard_key(101, 46, true)?;
-    host_read_once(&mock.host);
 
     let lost = Arc::new(AtomicUsize::new(0));
     let lost_cb = Arc::clone(&lost);
@@ -876,7 +869,6 @@ fn wayland_display_clipboard_ignores_foreign_surface_drag_offers() -> std::io::R
     // 4. Focused clipboard write (#3801) on the same display controller remains intact.
     mock.send_keyboard_enter(174)?;
     mock.send_keyboard_key(175, 46, true)?;
-    host_read_once(&mock.host);
     assert!(drop_wire::try_write_focused(&ClipboardOffer::new().text("still works"), false));
     let (_, serial) = mock.wait_set_selection();
     assert_eq!(serial, 175);
