@@ -413,31 +413,42 @@ fn retire_set_tracks_earliest_deadline_and_ignores_completed_or_dropped_entries(
     assert_eq!(set.deadline(), None);
 }
 
+pub(crate) fn idle_poll_probe(gpu: &Gpu) -> Arc<AtomicBool> {
+    let polled = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&polled);
+    let done = move || flag.store(true, Ordering::Release);
+    #[cfg(all(target_os = "linux", not(feature = "test-gpu-noop")))]
+    {
+        let enc = gpu.device.create_command_encoder(&Default::default());
+        enc.on_submitted_work_done(done);
+        gpu.queue.submit([enc.finish()]);
+        // SAFETY: Only this test submits to the live device. Wait for Vulkan to finish the marker
+        // without dispatching Rune's callback before the poll under test.
+        #[allow(unsafe_code)]
+        unsafe { gpu.device.raw_vk_device().device_wait_idle() }.expect("idle Vulkan device");
+    }
+    #[cfg(not(all(target_os = "linux", not(feature = "test-gpu-noop"))))]
+    {
+        gpu.queue.submit(std::iter::empty());
+        rune_gpu::health::poll(&gpu.device, rune_gpu::PollType::wait_indefinitely()).expect("idle queue");
+        gpu.queue.on_submitted_work_done(done);
+    }
+    assert!(!polled.load(Ordering::Acquire), "callback waits for a device poll");
+    polled
+}
+
 #[test]
 fn drain_host_gpus_for_drop_polls_shared_device_and_preserves_sibling_terminal_latch() {
-    if !Gpu::test_adapter_available() {
-        return;
-    }
-    let gpu = Arc::new(
-        Gpu::try_for_display(Gpu::wgpu_instance(), rune_gpu::Features::empty())
-            .expect("display wgpu device"),
-    );
+    if !Gpu::test_adapter_available() { return; }
+    let gpu = Arc::new(Gpu::try_for_display(Gpu::wgpu_instance(), rune_gpu::Features::empty()).expect("display GPU"));
     let renderer = Renderer::new(&gpu.device, OFFSCREEN_FORMAT);
-    // Flush any mapped_at_creation uploads from Renderer::new so the queue is idle.
-    gpu.queue.submit(std::iter::empty());
-    rune_gpu::health::poll(&gpu.device, rune_gpu::PollType::wait_indefinitely()).ok();
-
     let shared_latch = GpuLossLatch::new();
     let closing_tl = TerminalLoss::new(GpuLossPolicy::Terminal, Some(Arc::clone(&shared_latch)));
     let sibling_tl = TerminalLoss::new(GpuLossPolicy::Terminal, None);
     closing_tl.attach_gpu(&gpu);
     sibling_tl.attach_gpu(&gpu);
 
-    let polled = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&polled);
-    gpu.queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));
-    assert!(!polled.load(Ordering::Acquire), "callback waits for a device poll");
-
+    let polled = idle_poll_probe(&gpu);
     let mut gpu_dropped = false;
     let mut initial_gpu = None;
     let mut parked_gpu = None;
@@ -448,12 +459,7 @@ fn drain_host_gpus_for_drop_polls_shared_device_and_preserves_sibling_terminal_l
 
     // Simulates Windows::cleanup draining a permanently closed secondary window before Drop.
     drain_host_gpus_for_drop(
-        &mut gpu_dropped,
-        &mut initial_gpu,
-        &mut parked_gpu,
-        &mut active_gpu,
-        &mut retire,
-        &closing_tl,
+        &mut gpu_dropped, &mut initial_gpu, &mut parked_gpu, &mut active_gpu, &mut retire, &closing_tl,
         |shared| {
             shared_calls += 1;
             retired_set.retire_now(&shared, crate::time::now());
@@ -466,21 +472,13 @@ fn drain_host_gpus_for_drop_polls_shared_device_and_preserves_sibling_terminal_l
     assert!(polled.load(Ordering::Acquire), "closing drain must poll shared device once");
     assert!(retired_set.is_empty(), "drained queue leaves no pending retry timer");
 
-    // Second call simulates Drop for Host immediately afterwards: must be a strict no-op (no
-    // double poll and must NOT call latch.detach() on a sibling's shared terminal latch).
+    // Drop follows cleanup and must leave the sibling's terminal latch armed.
     drain_host_gpus_for_drop(
-        &mut gpu_dropped,
-        &mut initial_gpu,
-        &mut parked_gpu,
-        &mut active_gpu,
-        &mut retire,
-        &closing_tl,
+        &mut gpu_dropped, &mut initial_gpu, &mut parked_gpu, &mut active_gpu, &mut retire, &closing_tl,
         |_| shared_calls += 1,
     );
     assert_eq!(shared_calls, 1, "subsequent Drop must not re-poll");
 
-    // Shared latch must remain Armed (not Detached by the second drain) and the sibling window's
-    // terminal latch must still detect an unexpected device destroy without re-attaching.
     assert!(
         shared_latch.record_device_lost(true, "unexpected shared destroy"),
         "idempotent second drain must not detach a shared terminal latch",

@@ -567,7 +567,8 @@ impl Drop for VulkanTextureViewInner {
             // (only `RENDER_ATTACHMENT` views can enter `FramebufferCache`).
             self.shared.framebuffers.remove_view(&self.shared, self.view_id);
         }
-        self.shared.sync.retire_image_view_at(&self.shared, used, self.raw);
+        let serial = self.texture.as_ref().map_or(used, |texture| texture.retirement_serial(used));
+        self.shared.sync.retire_image_view_at(&self.shared, serial, self.raw);
     }
 }
 

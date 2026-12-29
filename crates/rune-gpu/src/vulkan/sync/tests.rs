@@ -469,6 +469,62 @@ fn retained_resources_deferred_items_do_not_block_completed_serials_and_keep_sur
 }
 
 #[test]
+fn cpu_owned_views_and_image_retire_after_unrelated_submissions() {
+    use crate::types::{Extent3d, PollType, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages};
+    use crate::vulkan::surface::wait_graphics_queue_idle;
+
+    let Ok(inst) = VulkanInstance::new(InstanceFlags::empty()) else { return };
+    let Ok(Some(adapter)) = inst.request_adapter(PowerPreference::None, None) else { return };
+    let Ok((device, queue)) = adapter.open(&DeviceDescriptor::default()) else { return };
+    if device.shared.adapter_info.device_type != crate::DeviceType::Cpu { return; }
+    let sync = &device.shared.sync;
+
+    for publish_before_drop in [false, true] {
+        let texture = device.create_texture(&TextureDescriptor {
+            label: None,
+            size: Extent3d { width: 4, height: 4, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format: TextureFormat::Rgba8Unorm,
+            usage: TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        }).unwrap();
+        let image = texture.raw();
+        let a = texture.create_view(&Default::default()).unwrap();
+        let b = texture.create_view(&Default::default()).unwrap();
+        queue.submit(Vec::new()).unwrap();
+        device.poll(PollType::wait_indefinitely()).unwrap();
+
+        let mut marker = device.create_command_encoder().unwrap();
+        marker.on_submitted_work_done(|| {});
+        let serial = queue.submit_one(marker.finish().unwrap()).unwrap();
+        let expected = [(serial, a.raw()), (serial, b.raw())];
+        drop((a, b));
+        assert_eq!(lock_unpoison(&sync.state).retired_image_views, expected);
+
+        if publish_before_drop {
+            // A concurrent poll can publish completion before it flushes queued views.
+            assert!(wait_graphics_queue_idle(&device.shared));
+            sync.advance_completed(serial);
+        }
+        drop(texture);
+        {
+            let state = lock_unpoison(&sync.state);
+            let queued = state.retained.entries.iter().any(|(s, batch)| {
+                *s == serial && batch.iter().any(|o| matches!(o, RetainedObject::Image { raw, .. } if *raw == image))
+            });
+            assert_eq!(queued, !publish_before_drop);
+            assert_eq!(state.retired_image_views.is_empty(), publish_before_drop);
+        }
+        device.poll(PollType::wait_indefinitely()).unwrap();
+        let state = lock_unpoison(&sync.state);
+        assert!(state.retired_image_views.is_empty());
+        assert!(state.retained.entries.is_empty());
+    }
+}
+
+#[test]
 fn fence_ring_concurrent_waiters_pin_slots_safely() {
     let Ok(inst) = VulkanInstance::new(InstanceFlags::empty()) else { return };
     let Ok(Some(adapter)) = inst.request_adapter(PowerPreference::None, None) else { return };

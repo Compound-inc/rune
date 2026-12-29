@@ -493,6 +493,18 @@ impl VulkanTextureInner {
             && self.last_used_serial.load(Ordering::Acquire) == 0
     }
 
+    pub(crate) fn retirement_serial(&self, used: u64) -> u64 {
+        // Lavapipe can block in vkDestroyImageView while unrelated work runs. Retire owned
+        // views and their backing images after the submissions already on the queue.
+        if self.shared.adapter_info.device_type == crate::DeviceType::Cpu
+            && matches!(self.memory, TextureMemoryKind::Owned(_))
+        {
+            used.max(self.shared.sync.last_submitted_serial())
+        } else {
+            used
+        }
+    }
+
     pub(crate) fn mark_used(&self, serial: u64) {
         if self.last_used_serial.load(Ordering::Relaxed) < serial {
             self.last_used_serial.fetch_max(serial, Ordering::AcqRel);
@@ -505,7 +517,7 @@ impl VulkanTextureInner {
 
 impl Drop for VulkanTextureInner {
     fn drop(&mut self) {
-        let used = self.last_used_serial.load(Ordering::Acquire);
+        let used = self.retirement_serial(self.last_used_serial.load(Ordering::Acquire));
         if let Some((generation, _)) = &self.swapchain_frame {
             generation.mark_used(used);
         }

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use crate::overlay::{AppSpec, Overlay, OverlaySpec};
 use crate::render::{OFFSCREEN_FORMAT, Offscreen, Renderer};
-use crate::window::retire::tests::BusyGpu;
+use crate::window::retire::tests::{BusyGpu, idle_poll_probe};
 use crate::{Cx, El, Pixels};
 
 #[test]
@@ -22,13 +22,7 @@ fn drop_overlay_core_polls_shared_device_without_blocking() {
     let mut overlay = make();
     overlay.core.gpu = Some(busy.gpu.clone());
     overlay.core.renderer = Some(Renderer::new(&busy.gpu.device, OFFSCREEN_FORMAT));
-    // Flush any mapped_at_creation buffer uploads queued by Renderer::new so the queue is truly idle.
-    busy.gpu.queue.submit(std::iter::empty());
-    busy.drain();
-    let polled = Arc::new(AtomicBool::new(false));
-    let flag = polled.clone();
-    busy.gpu.queue.on_submitted_work_done(move || flag.store(true, Ordering::Release));
-    assert!(!polled.load(Ordering::Acquire), "callback waits for a device poll");
+    let polled = idle_poll_probe(&busy.gpu);
     drop(overlay);
     assert!(polled.load(Ordering::Acquire), "Drop for OverlayCore must poll a shared device after dropping its renderer");
 

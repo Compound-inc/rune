@@ -306,7 +306,10 @@ impl VulkanSync {
             }
         };
         if let Some((item, _guard)) = immediate {
-            if matches!(item, RetainedObject::SwapchainGen(_)) {
+            // A concurrent poll may have published completion before it finished destroying views.
+            if matches!(item, RetainedObject::SwapchainGen(_))
+                || (matches!(item, RetainedObject::Image { .. }) && shared.adapter_info.device_type == crate::DeviceType::Cpu)
+            {
                 self.flush_views_and_framebuffers(shared, (!shared.is_hardware_lost()).then_some(serial));
             }
             release_retained_one(shared, item);

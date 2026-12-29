@@ -1,0 +1,1 @@
+- **CPU Vulkan.** Closing or parking a window on Lavapipe can now release its renderer while a sibling window is drawing. Rune retires owned texture views and their images after work already submitted to the shared queue finishes.
