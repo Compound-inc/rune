@@ -221,6 +221,8 @@ impl EagerCullViewport {
     mutation_gen: u64,
     #[cfg(any(test, feature = "test-helpers"))]
     #[doc(hidden)] pub disable_for_test: bool,
+    #[cfg(any(test, feature = "test-helpers"))]
+    #[doc(hidden)] pub overscan_budget_for_test: Option<std::time::Duration>,
 }
 
 impl EagerScrollCullState {

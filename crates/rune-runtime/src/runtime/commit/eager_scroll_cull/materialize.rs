@@ -437,6 +437,10 @@ impl RuntimeCore {
     #[cold]
     #[inline(never)]
     fn materialize_eager_scroll_culls_cold(&mut self) -> bool {
+        #[cfg(any(test, feature = "test-helpers"))]
+        if let Some(budget) = self.commit.eager_scroll_cull.overscan_budget_for_test {
+            return self.materialize_eager_scroll_culls_within(budget, usize::MAX);
+        }
         self.materialize_eager_scroll_culls_within(OVERSCAN_BUDGET, usize::MAX)
     }
 

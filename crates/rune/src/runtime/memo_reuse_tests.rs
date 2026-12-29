@@ -700,6 +700,13 @@ fn move_harness_view(s: &MoveHarness, cx: &mut Cx<MoveHarness>) -> El {
 
 #[test]
 fn move_path_preserves_allocations_and_matches_fresh_across_exits_focus_selection_scroll_theme_and_long_lists() {
+    // The comparison includes offscreen rows. Give both runtimes the same overscan cutoff
+    // for a full pass and for a pass that yields after the minimum extra rows.
+    check_move_path(std::time::Duration::MAX);
+    check_move_path(std::time::Duration::ZERO);
+}
+
+fn check_move_path(overscan_budget: std::time::Duration) {
     let make = |use_memo| {
         let mut editor = TextEdit::new("seed ");
         editor.focused = true;
@@ -720,6 +727,9 @@ fn move_path_preserves_allocations_and_matches_fresh_across_exits_focus_selectio
     };
     let mut rt_m = Runtime::new(make(true), move_harness_view, (500.0, 620.0), Env::new(true, 2.0));
     let mut rt_f = Runtime::new(make(false), move_harness_view, (500.0, 620.0), Env::new(true, 2.0));
+    for rt in [&mut rt_m, &mut rt_f] {
+        rt.core_mut().commit.eager_scroll_cull.overscan_budget_for_test = Some(overscan_budget);
+    }
     step_both(&mut rt_m, &mut rt_f, 0.0, "init", |_| {});
     for f in 0..8 {
         step_both(&mut rt_m, &mut rt_f, 1.0 / 120.0, &format!("init-fill-{f}"), |_| {});
@@ -823,6 +833,11 @@ fn move_path_preserves_allocations_and_matches_fresh_across_exits_focus_selectio
         step_both(&mut rt_m, &mut rt_f, 1.0 / 60.0, &format!("focus-tab-{t}"), |rt| {
             rt.key(KeyEvent { key: Key::Tab, mods: Mods::default() });
         });
+        if t >= 2 {
+            for rt in [&rt_m, &rt_f] {
+                assert_eq!(rt.commit.eager_scroll_cull.has_incomplete_overscan(), overscan_budget.is_zero(), "focus-tab-{t}");
+            }
+        }
     }
     step_both(&mut rt_m, &mut rt_f, 1.0 / 60.0, "select-all-moved", |rt| {
         rt.update(|_, tx| tx.select_all_text(""));
