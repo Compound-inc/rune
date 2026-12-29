@@ -9,6 +9,10 @@
 use rune::motion_gate::{self, Run};
 use rune::render::{Instance, Kind};
 use rune::{Color, Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, el, row, text};
+use rune_runtime::runtime::paint::{inh::quantize_px_f64, state::pixel_snap};
+use rune_runtime_paint::runtime::paint::build::scroll_pose::rigid::{
+    SCROLL_PIXEL_SNAP_ENV, parse_scroll_pixel_snap_override, should_snap_scroll_to_pixels,
+};
 
 const SCALES: [f32; 9] = [1.0, 1.1, 1.25, 1.3333334, 1.5, 1.6666666, 1.75, 1.8, 2.0];
 
@@ -439,7 +443,8 @@ fn check_idle_nested_scroll(outlines: bool, reduced: bool) {
                 assert_eq!(lines[0], lines[1], "outlines={outlines} reduced={reduced} scale={scale} pad={pad} open={open} frame={f}");
             }
         }
-        assert_eq!(fractional, outlines && !reduced, "unexpected scroll mode at {scale}x, pad={pad}");
+        let snapped = reduced || should_snap_scroll_to_pixels(scale, outlines);
+        assert_eq!(fractional, !snapped, "unexpected scroll mode at {scale}x, pad={pad}");
     }
 }
 
@@ -476,9 +481,9 @@ fn a_fold_carries_an_inner_scroll_that_is_still_settling() {
         outer.scroll(ScrollSpec { stick_bottom: matches!(kind, Pinned | Collapse) }).child(content)
     }
 
-    let check = |kind: Stack, moving: bool, pan: bool| {
+    let run = |kind: Stack, moving: bool, pan: bool, smoothing| {
         let mut rt = Runtime::new((kind == Collapse, kind), view, (400.0, 360.0), Env::new(true, 2.0));
-        rt.set_font_smoothing(rune::FontSmoothing::WindfoilChromium);
+        rt.set_font_smoothing(smoothing);
         rt.text.atlas.outlines.set_support(rune::text::outline::Support::Drawn);
         rt.set_paint_keep_strict(true);
         rt.frame(0.0);
@@ -499,7 +504,12 @@ fn a_fold_carries_an_inner_scroll_that_is_still_settling() {
         });
         if !moving {
             let [a, b] = lines(&rt);
-            assert!((a - b).abs() > 0.1, "not settling: {a} vs {b}");
+            let outlines = smoothing == rune::FontSmoothing::WindfoilChromium;
+            if should_snap_scroll_to_pixels(2.0, outlines) {
+                assert_eq!(a, b, "stack={kind:?} expected an immediate landing");
+            } else {
+                assert!((a - b).abs() > 0.1, "not settling: {a} vs {b}");
+            }
         }
         rt.update(|s, tx| {
             s.0 = !s.0;
@@ -517,6 +527,8 @@ fn a_fold_carries_an_inner_scroll_that_is_still_settling() {
         }
         assert!(checked >= 90, "inner failed to land during the fold");
     };
+    run(Standalone, false, false, rune::FontSmoothing::On);
+    let check = |kind, moving, pan| run(kind, moving, pan, rune::FontSmoothing::WindfoilChromium);
     for kind in [Pinned, AboveFold, BelowFold, Standalone, Collapse] {
         check(kind, false, false);
     }
@@ -610,17 +622,26 @@ fn subpixel_outer_pan_preserves_an_inner_settle_on_the_same_pixel_phase() {
         if rt.scroll_offset_f64("inner") == Some((0.0, 13.0)) { break; }
     }
     for _ in 0..3 { rt.frame(dt); }
-    // Same half-pixel rest target for both viewports. The child hasn't got there yet.
+    // Both viewports have the same half-pixel rest target.
     let raw = 300.0 - (12.25 + 13.0) * 2.0;
     let y0 = rect_for_fill(&rt)[1];
     let correction = y0 - raw;
-    assert!(correction.abs() < 0.3 && correction.abs() > 0.001, "no settle: {y0}");
+    let snapped = should_snap_scroll_to_pixels(2.0, true);
+    if snapped {
+        assert_eq!(y0, raw.round());
+    } else {
+        assert!(correction.abs() < 0.3 && correction.abs() > 0.001, "no settle: {y0}");
+    }
     rt.wheel(300.0, 160.0, -0.125);
     rt.frame(dt);
     let y1 = rect_for_fill(&rt)[1];
-    // A quarter pixel of travel releases a quarter of the current correction.
-    let expected = raw - 0.25 + 0.75 * correction;
-    assert!((y1 - expected).abs() < 0.02, "inner snapped: {y0} -> {y1}, expected {expected}");
+    if snapped {
+        assert_eq!(y1, (raw - 0.25).round());
+    } else {
+        // A quarter pixel of travel releases a quarter of the current correction.
+        let expected = raw - 0.25 + 0.75 * correction;
+        assert!((y1 - expected).abs() < 0.02, "inner snapped: {y0} -> {y1}, expected {expected}");
+    }
     assert_eq!(rt.paint_keep_mismatches(), 0);
     for _ in 0..30 { rt.frame(dt); }
     assert_eq!(rect_for_fill(&rt)[1], (raw - 0.25).round());
@@ -628,6 +649,9 @@ fn subpixel_outer_pan_preserves_an_inner_settle_on_the_same_pixel_phase() {
 
 #[test]
 fn outer_scroll_takes_over_settling_inner_y_only() {
+    let snapped = should_snap_scroll_to_pixels(2.0, true);
+    let policy = parse_scroll_pixel_snap_override(rune_core::env::var(SCROLL_PIXEL_SNAP_ENV).as_deref());
+    let inner_px = [80.0f32, 150.0].map(|pt| (pt - 13.25) * 2.0);
     // Both inner axes land on half pixels. Interrupt their 80 ms settle
     // with an outer pan, an instant notch, or a fast wheel ease.
     for (glide, pan) in [(false, Some(2.0)), (false, Some(2.125)), (false, Some(2.25)), (false, None), (true, None)] {
@@ -643,7 +667,11 @@ fn outer_scroll_takes_over_settling_inner_y_only() {
         }
         for _ in 0..3 { rt.frame(dt); }
         let [x0, y0, ..] = rect_for_fill(&rt);
-        assert!(x0.fract() != 0.0 && y0.fract() != 0.0);
+        if snapped {
+            assert_eq!([x0, y0], inner_px.map(f32::round));
+        } else {
+            assert!(x0.fract() != 0.0 && y0.fract() != 0.0);
+        }
         if let Some(dy) = pan {
             rt.wheel(300.0, 160.0, -dy);
         } else {
@@ -655,8 +683,14 @@ fn outer_scroll_takes_over_settling_inner_y_only() {
             let [x, y, ..] = rect_for_fill(&rt);
             assert_eq!(rt.paint_keep_mismatches(), 0);
             assert_eq!(rt.scroll_offset_f64("inner"), Some((13.25, 13.25)));
-            if f == 0 { assert!(x > x0 && x < x0.ceil(), "X settle interrupted: {x0} -> {x}"); }
-            if let Some(dy) = pan {
+            if !snapped && f == 0 { assert!(x > x0 && x < x0.ceil(), "X settle interrupted: {x0} -> {x}"); }
+            let outer = rt.scroll_offset_f64("outer").unwrap().1;
+            if let Some(dy) = pan { assert_eq!(outer, f64::from(dy)); }
+            let shift = quantize_px_f64(-outer * 2.0);
+            if snapped {
+                // Pixel-locked viewports round independently, including half-pixel ties.
+                assert_eq!([x, y], [x0, y0 + pixel_snap::round(shift)], "frame={f}");
+            } else if let Some(dy) = pan {
                 // The outer pan can land exactly while the child is half a pixel
                 // out, or vice versa. Only the combined position determines rest.
                 let raw = 300.0 - (13.25 + dy) * 2.0;
@@ -668,6 +702,10 @@ fn outer_scroll_takes_over_settling_inner_y_only() {
                     assert!((last.min(target)..=last.max(target)).contains(&y));
                 }
                 if f == 15 { assert_eq!(y, target); }
+            } else if glide && policy == Some(false) {
+                // Forced subpixel motion releases the old correction over the first pixel.
+                let remaining = (1.0 - shift.abs()).max(0.0);
+                assert_eq!(y, inner_px[1] + shift + remaining * (y0 - inner_px[1]), "frame={f}");
             } else {
                 // Chromium accelerates through the fast-snap threshold on the third tick.
                 if !glide || f >= 2 { assert_eq!(y.fract(), 0.0, "glide={glide} frame={f} y={y}"); }
@@ -693,12 +731,17 @@ fn pinned_viewport_tracks_presented_bottom() {
     rt.set_paint_keep_strict(true);
     rt.frame(0.0);
     rt.update(|s, _| *s = true);
+    let snapped = should_snap_scroll_to_pixels(2.0, true);
     for f in 0..42 {
         rt.frame(1.0 / 120.0);
         let [_, y, _, h] = rect_for_fill(&rt);
         // No wheel or growth stack: only the pinned viewport's animated height moves the row.
         let bottom = 320.0 + 160.0 * ((f + 1) as f32 / 30.0).min(1.0);
-        assert!((y + h - bottom).abs() < 0.02, "frame={f} bottom={bottom} row={}", y + h);
+        if snapped {
+            assert_eq!(y + h, bottom.round(), "frame={f}");
+        } else {
+            assert!((y + h - bottom).abs() < 0.02, "frame={f} bottom={bottom} row={}", y + h);
+        }
         assert_eq!(rt.paint_keep_mismatches(), 0);
     }
 }

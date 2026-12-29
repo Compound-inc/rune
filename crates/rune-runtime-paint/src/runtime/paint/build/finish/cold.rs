@@ -506,9 +506,10 @@ impl PaintBuildFinishColdCoreExt for RuntimeCore {
                 next_rigid[1] -= drawn32;
                 next_cold.in_scroll = true;
             }
-            // A fractional scroll settles on the combined offset, even after
-            // an instant jump. Only pixel-locked scrolls round per viewport.
-            if pc_orig.in_scroll && snap_grid && !pc_orig.rigid_gliding[1]
+            // A growing row can move a viewport without an outer scroll.
+            // A containment origin alone still rounds with the child.
+            let translated = pc_orig.in_scroll || pinh.rigid[1] != pc_orig.snap_steady[1];
+            if translated && snap_grid && !pc_orig.rigid_gliding[1]
                 && (self.reduced_motion || self.snaps_scroll_y(s))
             {
                 // Start the child on the pixel its parent painted. Keep the

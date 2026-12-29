@@ -1,0 +1,1 @@
+- Fixed a one-pixel jump between neighboring lines when a folding row moves a scroll viewport with whole-pixel snapping or atlas text.
