@@ -324,10 +324,10 @@ fn warm_slot_evict_defers_while_prewarm_worker_is_active_and_evicts_on_finish() 
     fn after() {
         ENTERED.get().unwrap().send(()).unwrap();
         RELEASE.get().unwrap().lock().unwrap().recv().unwrap();
-        DONE.get().unwrap().send(()).unwrap();
     }
     fn on_evict() {
         EVICTS.fetch_add(1, Ordering::SeqCst);
+        DONE.get().unwrap().send(()).unwrap();
     }
 
     SLOT.prewarm_and_then("rune-warm-evict-guard", || true, init, after, on_evict);
@@ -340,13 +340,8 @@ fn warm_slot_evict_defers_while_prewarm_worker_is_active_and_evicts_on_finish() 
     assert_eq!(EVICTS.load(Ordering::SeqCst), 0);
 
     release_tx.send(()).unwrap();
-    done_rx.recv_timeout(Duration::from_secs(2)).expect("prewarm finished");
-    // Once the prewarm worker exits, deferred eviction drops the slot automatically with no
-    // second `evict()` call required.
-    let deadline = rune_core::time::now() + Duration::from_secs(2);
-    while rune_core::time::now() < deadline && SLOT.is_initialized() {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    // The slot becomes empty before the worker calls on_evict.
+    done_rx.recv_timeout(Duration::from_secs(2)).expect("deferred eviction callback");
     assert!(!SLOT.is_initialized(), "deferred eviction must drop slot automatically when prewarm exits");
     assert_eq!(EVICTS.load(Ordering::SeqCst), 1, "deferred eviction must invoke on_evict once");
 }
