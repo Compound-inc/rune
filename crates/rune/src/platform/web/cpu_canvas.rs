@@ -37,7 +37,7 @@ extern "C" {
     ) -> Result<bool, JsValue>;
 }
 
-pub(super) enum Backend {
+enum Backend {
     Canvas2d {
         ctx: web_sys::CanvasRenderingContext2d,
         /// Reusable bounded `w x min(h, 256)` `ImageData` strip in JS-heap memory.

@@ -345,18 +345,29 @@ fn mac_meta_copy_and_select_all_work_on_selectable_text() {
             .child(crate::text("Second paragraph").key("p2").font(crate::tok::type_::BODY).selectable(true))
     }
     let mut rt = Runtime::new((), view, (400.0, 200.0), Env::default());
+    rt.set_key_platform(crate::KeyPlatform::Mac);
     let board = crate::clipboard::memory();
     rt.use_clipboard(&board);
     rt.frame(0.0);
     rt.pointer_down(12.0, 8.0);
     rt.pointer_up(12.0, 8.0);
     rt.frame(0.0);
-    // Simulate macOS browser Meta+A (meta=true, ctrl=false) then Meta+C.
-    rt.web_key(&json!({"kind":"key", "key":"a", "code":"KeyA", "meta":true, "ctrl":false, "shift":false, "alt":false}));
+    let chord = |key: &str, code: &str, meta: bool, ctrl: bool| {
+        json!({"kind":"key", "key":key, "code":code, "meta":meta, "ctrl":ctrl, "shift":false, "alt":false})
+    };
+    for meta in [false, true] {
+        rt.web_key(&chord("a", "KeyA", meta, true));
+        rt.frame(0.0);
+        assert!(!rt.core_mut().take_key_consumed(), "Control must not trigger Mac Select All");
+        assert_eq!(rt.copy_text(), None);
+    }
+    rt.web_key(&chord("a", "KeyA", true, false));
     rt.frame(0.0);
+    assert!(rt.core_mut().take_key_consumed(), "Meta+A must select the group");
     assert_eq!(rt.copy_text().as_deref(), Some("First paragraph\nSecond paragraph"));
-    rt.web_key(&json!({"kind":"key", "key":"c", "code":"KeyC", "meta":true, "ctrl":false, "shift":false, "alt":false}));
+    rt.web_key(&chord("c", "KeyC", true, false));
     rt.frame(0.0);
+    assert!(rt.core_mut().take_key_consumed(), "Meta+C must copy the group");
     crate::clipboard::flush_memory(rt.core_mut());
     assert_eq!(board.text().as_deref().map(String::as_str), Some("First paragraph\nSecond paragraph"));
 }

@@ -1,0 +1,1 @@
+- **Keyboard previews.** Native hosts replaying browser keys now preserve the physical Control and Meta modifiers when previewing another platform’s shortcuts.

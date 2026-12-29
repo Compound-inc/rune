@@ -31,7 +31,7 @@ pub use js_bridge::{
 };
 pub use pending::{mount_canvas, mount_island};
 #[allow(unused_imports)]
-pub(crate) use pending::{PendingIsland, pending_from_app, pending_from_erased};
+pub(crate) use pending::{PendingIsland, pending_from_erased};
 
 /// Shares an already-acquired WebGPU device with another `<canvas>` by creating a new
 /// `wgpu::Surface` from the same `wgpu::Instance` and reusing the same adapter, device, and queue

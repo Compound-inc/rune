@@ -22,7 +22,7 @@ pub(crate) use crate::platform::target_hooks::web::geom::*;
 #[cfg_attr(not(target_arch = "wasm32"), allow(unused_imports))]
 pub(crate) use host::InCanvasManager;
 #[cfg_attr(not(target_arch = "wasm32"), allow(unused_imports))]
-pub(crate) use overlay::{PendingWebOverlay, WebOverlayBuilder, WebOverlayDefaults};
+pub(crate) use overlay::{PendingWebOverlay, WebOverlayDefaults};
 #[allow(unused_imports)]
 pub(crate) use window::PendingInCanvasWindow;
 

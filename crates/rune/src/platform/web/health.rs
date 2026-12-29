@@ -337,7 +337,7 @@ pub(super) struct GpuWatch(Option<WebGpuWatch>);
 impl Drop for GpuWatch {
     fn drop(&mut self) {
         if let Some(watch) = &self.0 {
-            let _ = watch.dispose.call0(&JsValue::NULL);
+            watch.dispose.call0(&JsValue::NULL).ok();
         }
     }
 }

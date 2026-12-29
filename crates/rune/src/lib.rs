@@ -33,7 +33,7 @@ pub use rune_core::{Waker, tok};
 mod app;
 #[cfg(feature = "full-runtime")]
 mod compute_module;
-#[cfg(feature = "full-runtime")]
+#[cfg(all(feature = "full-runtime", test))]
 mod flight;
 #[cfg(feature = "full-runtime")]
 mod frame;
@@ -224,12 +224,9 @@ pub(crate) use rune_shell::tray;
 #[cfg(feature = "full-runtime")]
 pub mod user_presence;
 
-#[cfg(feature = "full-runtime")]
+#[cfg(all(feature = "full-runtime", any(test, target_arch = "wasm32")))]
 pub(crate) use input::cursor;
-#[cfg(feature = "full-runtime")]
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use quit::relaunch;
-#[cfg(feature = "full-runtime")]
+#[cfg(all(feature = "full-runtime", test))]
 pub(crate) use rune_core::cold;
 #[cfg(feature = "full-runtime")]
 #[doc(hidden)]
@@ -260,10 +257,9 @@ pub(crate) use rune_media_av::{audio, recorder, video};
 pub(crate) use runtime::{
     SceneSetup, with_scene_clock, with_scene_setup, with_scene_setup_windows,
 };
-#[cfg(feature = "full-runtime")]
+#[cfg(all(feature = "full-runtime", test))]
 pub(crate) use tooling::virtual_desktop as desktop;
-#[cfg(feature = "full-runtime")]
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "full-runtime", test, not(target_arch = "wasm32")))]
 pub(crate) use window::spec::downcast_scene_windows;
 #[cfg(feature = "full-runtime")]
 pub(crate) use window::titlebar;

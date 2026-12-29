@@ -401,6 +401,9 @@ impl WebRuntimeCoreExt for RuntimeCore {
             None => return false,
         };
         let base = crate::window::web_key_base_str(name, mods);
+        // Native chord matching treats cmd as the host's primary key. Preserve the DOM's
+        // physical keys so a simulated Mac Meta press on Linux doesn't also synthesize Ctrl.
+        let mods = crate::input::key_table::mods_from_keys(mods.shift, mods.ctrl, mods.alt, mods.logo);
         let event_key = crate::KeyEvent { key, mods };
         let activate = event_key.key == crate::Key::Tab || !self.web_has_text_proxy_focus();
         let repeat = flag("repeat");

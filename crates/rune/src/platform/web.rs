@@ -58,8 +58,6 @@ pub use islands::{IslandHost, JsIslandHandle, JsMountedIsland, mount_canvas, mou
 pub use native_surfaces::{WebSurfaceHandle, register_surface};
 pub use static_snapshot::{clear_static_html, load_static_html, store_static_html};
 pub use wasm_worker::{WasmWorker, WasmWorkerConfig, WasmWorkerError, WasmWorkerExports, WasmWorkerStatus, WireError, WireFrame, WireKind};
-#[allow(unused_imports)]
-pub(crate) use islands::{PendingIsland, pending_from_app as pending_island_from_app};
 use setup::{error, error_with_options, text_probe, warn_native_window};
 
 thread_local! {

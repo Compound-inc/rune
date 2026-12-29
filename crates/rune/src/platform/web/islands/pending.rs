@@ -123,29 +123,6 @@ impl PendingIsland {
     }
 }
 
-/// Converts an independent `App<S>` into a `PendingIsland` bound to `canvas_id`.
-pub(crate) fn pending_from_app<S: 'static>(
-    canvas_id: String,
-    window_key: String,
-    app: App<S>,
-    control: Arc<IslandControl>,
-    independent_quit_unmounts: bool,
-) -> Result<PendingIsland, String> {
-    let is_direct = app
-        .canvas_id
-        .as_deref()
-        .is_some_and(crate::app::web_island::is_direct_canvas);
-    let registry_key = super::super::canvas::next_registry_key(&canvas_id, is_direct);
-    pending_from_erased(
-        canvas_id,
-        registry_key,
-        window_key,
-        ErasedWebApp::from_app(app),
-        control,
-        independent_quit_unmounts,
-    )
-}
-
 /// Converts a type-erased independent `ErasedWebApp` into a `PendingIsland` bound to `canvas_id`.
 pub(crate) fn pending_from_erased(
     canvas_id: String,

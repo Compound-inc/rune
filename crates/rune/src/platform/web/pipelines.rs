@@ -319,7 +319,7 @@ pub(super) fn warm_effects_after_core(
     });
     // Always unhook `device` synchronously before awaiting so live frames hit the real
     // `GPUDevice.createRenderPipeline` while optional effect pipelines compile off-thread.
-    let _ = settle(&diverted);
+    drop(settle(&diverted));
     divert_guard.active = false;
     drop(divert_guard);
 
