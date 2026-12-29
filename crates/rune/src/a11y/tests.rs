@@ -190,7 +190,7 @@ struct List { rows: usize }
 
 fn list(s: &List, _: &mut Cx<List>) -> El {
     col().key("scroller").w_full().h(200.0).scroll(ScrollSpec { stick_bottom: false }).child(
-        col().key("rows").role("list").growth(GrowthSpec::default()).virtual_rows(s.rows, 20.0,
+        col().key("rows").role("list").growth(GrowthSpec::default()).virtual_keep_mounted_up_to(20).virtual_rows(s.rows, 20.0,
             |_: &List, i| format!("row-{i}").into(),
             |_: &List, i| row().role("listitem").h(20.0).child(text(format!("Entry {i}")))),
     )
@@ -243,18 +243,18 @@ fn list_items_are_named_from_their_content_only_when_they_take_focus() {
 
 #[test]
 fn scrolling_changes_only_the_viewport_node() {
-    // 20 rows (400 pt) fit within initial overscan so scroll-only delta stays free of overscan churn.
-    let mut rt = Runtime::new(List { rows: 20 }, list, (300.0, 200.0), Env::new(true, 1.0));
-    for _ in 0..4 { rt.frame(0.0); }
-    rt.a11y_activate("List");
-    rt.a11y_update();
-    let down = request(&rt, "scroller", Ak::SetScrollOffset, Some(ActionData::SetScrollOffset(rune_a11y::Point { x: 0.0, y: 40.0 })));
-    rt.a11y_action(&down);
-    rt.frame(0.0);
-    let update = rt.a11y_update().expect("scrolled");
-    let changed: Vec<_> = update.nodes.iter().map(|(_, n)| n.author_id().unwrap_or("")).collect();
-    assert!(changed.contains(&"scroller"), "{changed:?}");
-    assert!(update.nodes.iter().all(|(_, n)| n.role() != Role::Label), "rows keep their content-space bounds: {changed:?}");
+    for spatial in [false, true] {
+        let _spatial = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(spatial);
+        let mut rt = Runtime::new(List { rows: 20 }, list, (300.0, 200.0), Env::new(true, 1.0));
+        for _ in 0..4 { rt.frame(0.0); }
+        rt.a11y_activate("List");
+        assert!(rt.a11y_update().unwrap().nodes.iter().any(|(_, n)| n.author_id() == Some("row-19")));
+        let down = request(&rt, "scroller", Ak::SetScrollOffset, Some(ActionData::SetScrollOffset(rune_a11y::Point { x: 0.0, y: 40.0 })));
+        assert!(rt.a11y_action(&down));
+        rt.frame(0.0);
+        let changed = rt.a11y_update().expect("scrolled").nodes;
+        assert_eq!(changed.iter().map(|(_, n)| (n.author_id(), n.role())).collect::<Vec<_>>(), [(Some("scroller"), Role::ScrollView)]);
+    }
 }
 
 #[derive(Default)]

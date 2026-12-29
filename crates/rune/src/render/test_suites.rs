@@ -371,6 +371,8 @@ mod upload_suite {
     mod atlas_growth_tests;
     mod atlas_tests;
     mod block_hash_tests;
+    #[cfg(not(target_arch = "wasm32"))]
+    mod fade_fold_tests;
     mod image_fast_tests;
     mod occlude_skip_tests;
     mod occlude_tests;

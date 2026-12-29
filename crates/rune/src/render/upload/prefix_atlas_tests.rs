@@ -125,11 +125,10 @@ fn append_only_glyph_upload_keeps_prefix_proof_while_resize_reset_and_eviction_r
     let fast_target = Offscreen::new(device, size.0, size.1);
     let ref_target = Offscreen::new(device, size.0, size.1);
 
-    let render_fast = |rt: &mut Runtime<AppendScene>, renderer: &mut Renderer| -> UploadPrefixStats {
+    let render_with_proof = |rt: &mut Runtime<AppendScene>, renderer: &mut Renderer, proof| -> UploadPrefixStats {
         renderer.set_strict_upload_prefix_check(true);
         renderer.reset_upload_prefix_stats();
         renderer.set_fade_stops(rt.fade_stops());
-        let proof = rt.upload_prefix_proof();
         let inst = rt.instances.clone();
         renderer.next_instances_with_prefix(rt.paint_count(), None, proof, &inst);
         renderer.prepare_ui(device, queue, &mut rt.text.atlas, &inst, size);
@@ -140,6 +139,10 @@ fn append_only_glyph_upload_keeps_prefix_proof_while_resize_reset_and_eviction_r
         renderer.upload_prefix_stats()
     };
 
+    let render_fast = |rt: &mut Runtime<AppendScene>, renderer: &mut Renderer| {
+        let proof = rt.upload_prefix_proof();
+        render_with_proof(rt, renderer, proof)
+    };
     let render_ref = |rt: &mut Runtime<AppendScene>, renderer: &mut Renderer| {
         renderer.set_fade_stops(rt.fade_stops());
         renderer.uploads.forget_instances();
@@ -283,8 +286,15 @@ fn append_only_glyph_upload_keeps_prefix_proof_while_resize_reset_and_eviction_r
     let struct_before_reset = fast.layers.atlas_structural_gen;
     rt_fast.state.tail.set("v5");
     rt_fast.frame(dt);
+    let stale_proof = rt_fast.upload_prefix_proof();
     rt_fast.text.release_masks_keeping_backing();
-    let reset_stats = render_fast(&mut rt_fast, &mut fast);
+    // Rebuild the glyphs against the reset atlas before testing the old proof.
+    rt_fast.frame(dt);
+    let reset_stats = render_with_proof(&mut rt_fast, &mut fast, stale_proof);
+    rt_ref.state.tail.set("v5");
+    rt_ref.frame(dt);
+    render_ref(&mut rt_ref, &mut ref_r);
+    assert_eq!(fast_target.read(device), ref_target.read(device), "atlas reset fallback must match fresh paint");
     assert!(
         fast.layers.atlas_structural_gen > struct_before_reset,
         "atlas reset/eviction must advance atlas_structural_gen",
@@ -330,158 +340,6 @@ fn append_only_glyph_upload_keeps_prefix_proof_while_resize_reset_and_eviction_r
         ),
         (0, 1, 1),
         "external dirty-row overwrite must reject stale prefix with AtlasEpochChanged",
-    );
-}
-
-#[test]
-fn disjoint_fade_fold_matches_isolated_layer_render_parity() {
-    let _image_lock = crate::render::image_upload_offthread_tests::lock_gpu_image_test_shared();
-    let Some(gpu) = Gpu::test_headless() else {
-        return;
-    };
-    let (device, queue) = (&gpu.device, &gpu.queue);
-    let size = (160u32, 64u32);
-    let scope_clip = [8.0, 8.0, 152.0, 56.0];
-    let mut scope = Instance::begin_layer(
-        [0.0, 0.0, 160.0, 64.0],
-        scope_clip,
-        LayerSpec::default(),
-    );
-    scope.fade = pack_fade([20.0, 0.0, 20.0, 0.0], scope_clip, scope_clip);
-
-    let bg = Instance {
-        rect: [0.0, 0.0, 160.0, 64.0],
-        fill: [0.08, 0.10, 0.14, 1.0],
-        params: [0.0, KIND_RECT, 0.0, 1.0],
-        clip: NO_CLIP,
-        ..bytemuck::Zeroable::zeroed()
-    };
-    let children = [
-        Instance {
-            rect: [14.0, 16.0, 24.0, 32.0],
-            radii: [6.0; 4],
-            fill: [0.90, 0.25, 0.20, 1.0],
-            params: [0.0, KIND_RECT, 0.0, 1.0],
-            clip: NO_CLIP,
-            ..bytemuck::Zeroable::zeroed()
-        },
-        Instance {
-            rect: [52.0, 18.0, 36.0, 28.0],
-            fill: [0.20, 0.78, 0.45, 0.85],
-            border: [0.85, 0.92, 0.98, 0.85],
-            params: [2.0, KIND_RECT, 0.0, 1.0],
-            clip: NO_CLIP,
-            ..bytemuck::Zeroable::zeroed()
-        },
-        Instance {
-            rect: [108.0, 16.0, 34.0, 32.0],
-            radii: [16.0; 4],
-            fill: [0.22, 0.46, 0.94, 1.0],
-            params: [0.0, KIND_RECT, 0.0, 1.0],
-            clip: NO_CLIP,
-            ..bytemuck::Zeroable::zeroed()
-        },
-    ];
-
-    // Folded stream through `end_layer`.
-    let mut folded = vec![bg, scope];
-    folded.extend_from_slice(&children);
-    let mut marks = Vec::new();
-    end_layer(&mut folded, &mut [], &mut marks, 1, 0);
-    assert_eq!(folded.len(), 1 + children.len(), "disjoint faded row must fold inline");
-    assert!(folded.iter().all(|i| i.kind() != Some(crate::render::Kind::Layer)));
-
-    // Explicit isolated reference stream (exact same scope + children + LayerEnd).
-    let mut isolated = vec![bg, scope];
-    isolated.extend_from_slice(&children);
-    isolated.push(Instance::end_layer());
-
-    let mut atlas = Atlas::new();
-    let mut render_stream = |stream: &[Instance]| -> Vec<u8> {
-        let mut renderer = Renderer::new(device, OFFSCREEN_FORMAT);
-        renderer.attach_gpu(&gpu);
-        let target = Offscreen::new(device, size.0, size.1);
-        renderer.prepare(device, queue, &mut atlas, stream, size);
-        let mut enc = device.create_command_encoder(&Default::default());
-        renderer.draw(&mut enc, &target.view, [0.0, 0.0, 0.0, 1.0]);
-        target.copy(&mut enc);
-        renderer.submit(queue, enc);
-        target.read(device)
-    };
-
-    let px_folded = render_stream(&folded);
-    let px_isolated = render_stream(&isolated);
-    let rrect_sdf = |px: f32, py: f32, rect: [f32; 4], r: f32| -> f32 {
-        let (cx, cy) = (rect[0] + rect[2] * 0.5, rect[1] + rect[3] * 0.5);
-        let (qx, qy) = ((px - cx).abs() - (rect[2] * 0.5 - r), (py - cy).abs() - (rect[3] * 0.5 - r));
-        qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r
-    };
-    let mut max_lsb = 0u8;
-    let mut interior_max_lsb = 0u8;
-    let mut opaque_interior_max_lsb = 0u8;
-    let mut opaque_interior_pixels = 0usize;
-    for y in 0..size.1 as usize {
-        for x in 0..size.0 as usize {
-            let base = (y * size.0 as usize + x) * 4;
-            let px_max = (0..4).fold(0u8, |m, c| m.max(px_folded[base + c].abs_diff(px_isolated[base + c])));
-            max_lsb = max_lsb.max(px_max);
-            // Strictly inside the non-fade interior ([8 + 20 .. 152 - 20]), clip_alpha == 1.0.
-            if (29..131).contains(&x) && (9..55).contains(&y) {
-                interior_max_lsb = interior_max_lsb.max(px_max);
-                let (px, py) = (x as f32 + 0.5, y as f32 + 0.5);
-                let in_translucent = (51..89).contains(&x) && (17..47).contains(&y);
-                let on_aa_edge = rrect_sdf(px, py, children[0].rect, 6.0).abs() < 0.5
-                    || rrect_sdf(px, py, children[2].rect, 16.0).abs() < 0.5;
-                if !in_translucent && !on_aa_edge {
-                    opaque_interior_max_lsb = opaque_interior_max_lsb.max(px_max);
-                    opaque_interior_pixels += 1;
-                }
-            }
-        }
-    }
-    assert!(opaque_interior_pixels > 0);
-    assert_eq!(
-        opaque_interior_max_lsb, 0,
-        "all opaque non-fade interior pixels (children[0], children[2], bg) must match at exact 0 LSB",
-    );
-    assert!(
-        interior_max_lsb <= 1,
-        "translucent child and 1 px AA edges must stay within <= 1 LSB on Rgba8Unorm, got {interior_max_lsb}",
-    );
-    // Soft-fade ramp edges match single-primitive fade folding: eliminating the intermediate
-    // `Rgba8Unorm` offscreen texture removes the extra `round(ch * 255) / 255` step (<= 1 LSB on `Rgba8Unorm`).
-    assert!(
-        max_lsb <= 1,
-        "folded pairwise-disjoint scroll-faded row must stay within <= 1 LSB on Rgba8Unorm, got {max_lsb}",
-    );
-
-    // On unquantized Rgba16Float targets, verify algebraic parity across the entire fade ramp.
-    let render_f16 = |stream: &[Instance]| -> Vec<u8> {
-        let mut r = Renderer::new(device, rune_gpu::TextureFormat::Rgba16Float);
-        r.attach_gpu(&gpu);
-        let target = Offscreen::with_format(device, size.0, size.1, rune_gpu::TextureFormat::Rgba16Float);
-        let mut local_atlas = Atlas::new();
-        r.prepare(device, queue, &mut local_atlas, stream, size);
-        let mut enc = device.create_command_encoder(&Default::default());
-        r.draw(&mut enc, &target.view, [0.0, 0.0, 0.0, 1.0]);
-        target.copy(&mut enc);
-        r.submit(queue, enc);
-        target.read(device)
-    };
-    let f16_folded = render_f16(&folded);
-    let f16_isolated = render_f16(&isolated);
-    let max_f16_diff = f16_folded
-        .chunks_exact(2)
-        .zip(f16_isolated.chunks_exact(2))
-        .map(|(a, b)| {
-            let fa = f16_bits_to_f32(u16::from_le_bytes([a[0], a[1]]));
-            let fb = f16_bits_to_f32(u16::from_le_bytes([b[0], b[1]]));
-            (fa - fb).abs()
-        })
-        .fold(0.0f32, f32::max);
-    assert!(
-        max_f16_diff <= 1e-3,
-        "Rgba16Float folded scroll-fade row must match isolated layer algebraically, got max diff {max_f16_diff}",
     );
 }
 

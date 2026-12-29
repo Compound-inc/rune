@@ -401,16 +401,12 @@ impl<'a> ParityRig<'a> {
     /// draw batch parity, and byte-identical GPU `Offscreen` pixels.
     fn render_and_check(&mut self, label: &str) -> (Option<UploadPrefixProof>, UploadPrefixStats) {
         let (device, queue) = (&self.gpu.device, &self.gpu.queue);
-        assert_eq!(
-            self.rt_fast.instances.len(),
-            self.rt_ref.instances.len(),
-            "{label}: len"
-        );
-        assert!(
-            same(&self.rt_fast.instances, &self.rt_ref.instances),
-            "{label}: instances"
-        );
-
+        let (fast, reference) = (&self.rt_fast.instances, &self.rt_ref.instances);
+        assert_eq!(fast.len(), reference.len(), "{label}: len");
+        assert!(same(fast, reference), "{label}: instances");
+        assert_eq!(self.rt_fast.spatial_nodes(), self.rt_ref.spatial_nodes(), "{label}: spatial nodes");
+        self.fast.set_spatial_nodes(self.rt_fast.spatial_nodes());
+        self.ref_renderer.set_spatial_nodes(self.rt_ref.spatial_nodes());
         self.fast.set_strict_upload_prefix_check(true);
         self.fast.reset_upload_prefix_stats();
         self.fast.set_fade_stops(self.rt_fast.fade_stops());
@@ -613,52 +609,57 @@ fn verified_prefix_skip_preserves_shadow_telemetry_batches_damage_and_gpu_pixels
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn scroll_shift_and_clip_change_fail_closed_and_resume_on_settled_next_frame() {
-    let _spatial = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(false);
-    let Some(gpu) = Gpu::test_headless() else {
-        return;
-    };
-    let dt = 1.0 / 60.0;
-    let (s_fast, s_ref, _) = make_pair_scenes(80, 160.0, "settled", false);
-    let mut rig = ParityRig::new(&gpu, s_fast, s_ref, true);
+    let Some(gpu) = Gpu::test_headless() else { return };
+    for spatial in [false, true] {
+        let _spatial = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(spatial);
+        let dt = 1.0 / 60.0;
+        let (s_fast, s_ref, _) = make_pair_scenes(80, 160.0, "settled", false);
+        let mut rig = ParityRig::new(&gpu, s_fast, s_ref, true);
 
-    let _ = rig.frame(0.0);
-    rig.render_and_check("seed");
+        rig.frame(0.0);
+        rig.render_and_check("seed");
 
-    // 1. Scroll shift inside `scroll_vp` stops prefix before scrolled rows.
-    let pre_scroll = rig.rt_fast.instances.clone();
-    rig.rt_fast.wheel(120.0, 90.0, -36.0);
-    rig.rt_ref.wheel(120.0, 90.0, -36.0);
-    let _ = rig.frame(dt);
-    let scroll_first_diff = first_changed_instance(&pre_scroll, &rig.rt_fast.instances);
-    assert!(scroll_first_diff < pre_scroll.len());
-    let (scroll_proof, scroll_stats) = rig.render_and_check("scroll shift");
-    assert!(scroll_proof.map_or(0, |p| p.prefix_len) <= scroll_first_diff);
-    assert!(scroll_stats.uploaded_instances > 40);
-
-    for _ in 0..90 {
-        let (a, b) = rig.frame(dt);
-        rig.render_and_check("scroll glide");
-        if !a && !b {
-            break;
+        let pre_scroll = rig.rt_fast.instances.clone();
+        rig.rt_fast.wheel(120.0, 90.0, -36.0);
+        rig.rt_ref.wheel(120.0, 90.0, -36.0);
+        rig.frame(dt);
+        let scroll_first_diff = first_changed_instance(&pre_scroll, &rig.rt_fast.instances);
+        let (scroll_proof, scroll_stats) = rig.render_and_check("scroll shift");
+        assert!(scroll_proof.map_or(0, |p| p.prefix_len) <= scroll_first_diff);
+        if spatial {
+            assert_eq!(rig.rt_fast.spatial_nodes()[1].offset[1], -36.0);
+            assert!(same(&pre_scroll, &rig.rt_fast.instances));
+            assert_eq!(scroll_stats.uploaded_instances, 0);
+        } else {
+            assert!(scroll_first_diff < pre_scroll.len());
+            assert!(scroll_stats.uploaded_instances > 40);
         }
+
+        // An idle frame can reuse the wheel's gliding paint. Rebuild once to record the resting snap state.
+        rig.rt_fast.invalidate();
+        rig.rt_ref.invalidate();
+        for _ in 0..90 {
+            let (a, b) = rig.frame(dt);
+            rig.render_and_check("scroll glide");
+            if !a && !b { break; }
+        }
+        rig.step_tail(dt, "after scroll settled");
+        let (resumed_proof, resumed_stats) = rig.render_and_check("post-scroll");
+        assert!(resumed_proof.unwrap().prefix_len >= 4 * BLOCK);
+        assert_eq!(resumed_stats.prefix_hits, 1);
+
+        let pre_clip = rig.rt_fast.instances.clone();
+        rig.mutate_instant(dt, |s| s.clip_h = 120.0);
+        let clip_first_diff = first_changed_instance(&pre_clip, &rig.rt_fast.instances);
+        assert!(clip_first_diff < pre_clip.len());
+        let (clip_proof, _) = rig.render_and_check("clip change");
+        assert!(clip_proof.map_or(0, |p| p.prefix_len) <= clip_first_diff);
+
+        rig.step_tail(dt, "after clip settled");
+        let (post_clip_proof, post_clip_stats) = rig.render_and_check("post-clip");
+        assert!(post_clip_proof.unwrap().prefix_len >= 4 * BLOCK);
+        assert_eq!(post_clip_stats.prefix_hits, 1);
     }
-    rig.step_tail(dt, "after scroll settled");
-    let (resumed_proof, resumed_stats) = rig.render_and_check("post-scroll");
-    assert!(resumed_proof.unwrap().prefix_len >= 4 * BLOCK);
-    assert_eq!(resumed_stats.prefix_hits, 1);
-
-    // 2. Ancestor clip height change (`clip_h` 160 -> 120) stops prefix before reclipped rows.
-    let pre_clip = rig.rt_fast.instances.clone();
-    rig.mutate_instant(dt, |s| s.clip_h = 120.0);
-    let clip_first_diff = first_changed_instance(&pre_clip, &rig.rt_fast.instances);
-    assert!(clip_first_diff < pre_clip.len());
-    let (clip_proof, _) = rig.render_and_check("clip change");
-    assert!(clip_proof.map_or(0, |p| p.prefix_len) <= clip_first_diff);
-
-    rig.step_tail(dt, "after clip settled");
-    let (post_clip_proof, post_clip_stats) = rig.render_and_check("post-clip");
-    assert!(post_clip_proof.unwrap().prefix_len >= 4 * BLOCK);
-    assert_eq!(post_clip_stats.prefix_hits, 1);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
