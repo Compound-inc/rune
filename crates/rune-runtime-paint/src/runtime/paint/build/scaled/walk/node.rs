@@ -3,6 +3,7 @@
 #[allow(unused_imports)]
 use crate::runtime::paint::paint_ext::*;
 use super::*;
+use primitives::PaintNodeBoxInner;
 
 impl PaintBuildScaledWalkNodeCoreExt for RuntimeCore {
     /// Checks whether every descendant in `i + 1..end` is provably invisible under `clip` (empty
@@ -332,9 +333,19 @@ impl PaintIsolatedNodeWith for RuntimeCore {
             None => 0.0,
         };
         let m = filter_margin + outline_margin + 2.0;
-        let vis_r = if mode.is_live() { screen_r } else { paint_content::clip::expand_text_line_layout_x(n, self.tree.geom(&self.commit.layout).inset(n), screen_r, sc, s) };
+        // Only exports use LiveNative or provide SubtreeCrop, even when its rect is None.
+        let mask_text = (mode.is_live() || target.crop.is_some()) && n.has_text() && self.tree.node_is_secure(i);
+        // The fixed mask can reach a crop that the revealed text's live width misses.
+        let vis_r = if mask_text {
+            [NO_CLIP[0], screen_r[1], NO_CLIP[2], screen_r[3]]
+        } else if mode.is_live() {
+            screen_r
+        } else {
+            paint_content::clip::expand_text_line_layout_x(n, self.tree.geom(&self.commit.layout).inset(n), screen_r, sc, s)
+        };
         let visible = match node_turn {
             None => clip[2] > clip[0] && clip[3] > clip[1] && target.visible(vis_r, clip, m),
+            Some(t) if mask_text => !t.is_singular() && overlaps(t.outer_clip, vp, m),
             Some(t) => !t.is_singular()
                 && overlaps(r, intersect(pinh_clips.0, clip), m)
                 && target.visible(screen_r, t.outer_clip, m),
@@ -382,13 +393,13 @@ impl PaintIsolatedNodeWith for RuntimeCore {
 
         let first_instance = self.instances.len();
         let painted = !skip_paint && effective_opacity > 0.001 && o > 0.001 && visible;
-        let caret = if painted && pass.emit_caret && self.tree.node(i).input.as_ref().is_some_and(|inp| inp.edit.focused) {
+        let caret = if painted && !mask_text && pass.emit_caret && self.tree.node(i).input.as_ref().is_some_and(|inp| inp.edit.focused) {
             super::cold::isolated_input_caret_cold(self, i, r, sc, s)
         } else {
             None
         };
         let (faded_slot, text_start, border_inset) = if painted {
-            primitives::paint_node_box_with(self, primitives::NodePaint {
+            self.paint_node_box_inner(primitives::NodePaint {
                 i, s, now: pass.now, pinh: &pinh, pinh_clip: pinh_clips.0, pcold_buf: Some(pcold_ref), r, r_exact, raw_edges,
                 shape: (can_snap, [rect_pt[0], rect_pt[1]], shape_size),
                 radii, w, h, sc, scale_ratio: mode.ratio().unwrap_or(1.0), baked_stroke_scale: 1.0,
@@ -412,7 +423,7 @@ impl PaintIsolatedNodeWith for RuntimeCore {
                 mark_ranges: &pass.mark_ranges,
                 video_signature: &mut pass.video_signature,
                 glyph_count: &mut pass.glyph_count,
-            }, crate::runtime::paint::content::SelRanges::Sorted(sel_ranges))
+            }, crate::runtime::paint::content::SelRanges::Sorted(sel_ranges), mask_text)
         } else {
             (None, None, [0.0; 4])
         };
@@ -430,6 +441,7 @@ impl PaintIsolatedNodeWith for RuntimeCore {
             super::cold::apply_isolated_pack_fade_cold(&mut self.instances[first_instance..], fade, fade_origin, clip);
         }
         if let Some(ts) = text_start
+            && !mask_text
             && self.tree.node(i).input.is_none()
             && self.tree.node(i).text().is_some_and(|spec| spec.truncate_fade || spec.cold.live.is_some())
         {

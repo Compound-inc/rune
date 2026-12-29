@@ -61,7 +61,7 @@ fn subtree_capture_options_defaults_and_size_invariants() {
     assert_eq!(opts.max_bytes, 4096);
 
     assert!(std::mem::size_of::<Tx>() <= 400);
-    assert_eq!(std::mem::size_of::<El>(), 192);
+    assert_eq!(std::mem::size_of::<El>(), 160);
 }
 
 #[test]
@@ -469,6 +469,54 @@ fn capture_subtree_with_preserves_secure_text_masking_and_cache_isolation() {
 }
 
 #[test]
+fn focused_secure_input_captures_hide_reveal_selection_and_scroll() {
+    use crate::{TextEdit, text_input};
+
+    fn capture(secret: &str, revealed: bool) -> (Vec<u8>, Vec<u8>) {
+        let mut edit = TextEdit::new(secret).secure().revealed(revealed);
+        edit.focused = true;
+        edit.set_selection(0, secret.len());
+        let mut rt = Runtime::new(
+            edit,
+            |field: &TextEdit, _| {
+                text_input(field, TextStyle::new(16.0, 400.0))
+                    .key("pw")
+                    .label("Password")
+                    .size(160.0, 32.0)
+                    .single_line()
+                    .secure()
+                    .revealed(field.is_revealed())
+                    .color(Color::WHITE)
+                    .on_edit(|field: &mut TextEdit| field)
+            },
+            (160.0, 32.0),
+            Env::new(true, 1.0),
+        );
+        rt.window_focus(true);
+        rt.frame(0.0);
+        let live = rt.instances.clone();
+        let native = rt.capture_subtree_pixels("pw").unwrap();
+        let scaled = rt.core_mut().capture_subtree_pixels_with_core(
+            "pw", SubtreeCaptureOptions::new().scale(2.0),
+        ).unwrap();
+        assert_eq!(native.size(), (160, 32));
+        assert_eq!(scaled.size(), (320, 64));
+        assert_eq!(bytemuck::cast_slice::<_, u8>(&rt.instances), bytemuck::cast_slice::<_, u8>(&live));
+        assert_eq!(rt.state.is_revealed(), revealed);
+        assert_eq!(rt.core().paint.isolated_text_quads.or_init().len(), 0);
+        let rgba = (native.to_rgba().unwrap().2, scaled.to_rgba().unwrap().2);
+        for buf in [&rgba.0, &rgba.1] {
+            assert!(buf.chunks_exact(4).any(|p| p[3] != 0), "missing input mask");
+        }
+        rgba
+    }
+
+    let reference = capture("x", false);
+    assert_eq!(capture("x", true), reference);
+    assert_eq!(capture("a-long-value-that-scrolls-past-the-field", true), reference);
+}
+
+#[test]
 fn tiled_capture_masks_secure_node_crossing_tile_boundary() {
     fn render_tiled_and_sliced(secret: &'static str) -> (Vec<u8>, Vec<u8>, usize) {
         let mut rt = Runtime::new(
@@ -532,6 +580,11 @@ fn tiled_capture_masks_secure_node_crossing_tile_boundary() {
             assert!(blit_capture_tile(&mut stitched, 240, 120, tile, &tile_rgba));
         }
         assert_eq!(stitched, untiled, "tiled .secure() capture must match untiled capture");
+        let stride = 240 * 4;
+        let direct = &untiled[28 * stride..68 * stride];
+        let inherited = &untiled[80 * stride..120 * stride];
+        assert!(direct.chunks_exact(4).any(|p| p[3] != 0), "missing mask glyphs");
+        assert_eq!(inherited, direct, "inherited security must paint the same bullets");
 
         let sliced_cap = rt
             .core_mut()
@@ -550,6 +603,10 @@ fn tiled_capture_masks_secure_node_crossing_tile_boundary() {
                 .unwrap()
                 .2
         };
+        for (y, row) in sliced.chunks_exact(120 * 4).enumerate() {
+            let start = (40 + y) * stride + 48 * 4;
+            assert_eq!(row, &untiled[start..start + row.len()], "masked crop row {y}");
+        }
         let cached = rt.core().paint.isolated_text_quads.or_init().len();
         (stitched, sliced, cached)
     }

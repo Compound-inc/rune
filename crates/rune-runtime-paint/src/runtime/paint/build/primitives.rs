@@ -73,7 +73,7 @@ use super::*;
 impl PaintBuildPrimitivesCoreExt for RuntimeCore {
     fn paint_node_box(&mut self, node: NodePaint<'_>) -> (Option<usize>, Option<usize>, [f32; 4]) {
         let sel = node.sel_ranges;
-        self.paint_node_box_inner(node, crate::runtime::paint::content::SelRanges::Unsorted(sel))
+        self.paint_node_box_inner(node, crate::runtime::paint::content::SelRanges::Unsorted(sel), false)
     }
 }
 
@@ -83,16 +83,16 @@ pub(crate) fn paint_node_box_with(
     node: NodePaint<'_>,
     sel_ranges: crate::runtime::paint::content::SelRanges<'_>,
 ) -> (Option<usize>, Option<usize>, [f32; 4]) {
-    debug_assert!(sel_ranges.same_slice(node.sel_ranges));
-    core.paint_node_box_inner(node, sel_ranges)
+    core.paint_node_box_inner(node, sel_ranges, false)
 }
 
-trait PaintNodeBoxInner {
-    fn paint_node_box_inner(&mut self, node: NodePaint<'_>, sel_ranges: crate::runtime::paint::content::SelRanges<'_>) -> (Option<usize>, Option<usize>, [f32; 4]);
+pub(super) trait PaintNodeBoxInner {
+    fn paint_node_box_inner(&mut self, node: NodePaint<'_>, sel_ranges: crate::runtime::paint::content::SelRanges<'_>, mask_text: bool) -> (Option<usize>, Option<usize>, [f32; 4]);
 }
 
 impl PaintNodeBoxInner for RuntimeCore {
-    fn paint_node_box_inner(&mut self, node: NodePaint<'_>, sel_ranges: crate::runtime::paint::content::SelRanges<'_>) -> (Option<usize>, Option<usize>, [f32; 4]) {
+    fn paint_node_box_inner(&mut self, node: NodePaint<'_>, sel_ranges: crate::runtime::paint::content::SelRanges<'_>, mask_text: bool) -> (Option<usize>, Option<usize>, [f32; 4]) {
+        debug_assert!(sel_ranges.same_slice(node.sel_ranges));
         let NodePaint {
             i, s, now, pinh, pinh_clip, pcold_buf, r, r_exact, raw_edges, shape: (snaps, origin_pt, shape_size),
             radii, w, h, sc, scale_ratio, baked_stroke_scale, o, base_own, hairline_alpha, effective_opacity, base_opacity, draw, m, clip, hit_clip, fade, fade_origin, rounded,
@@ -427,6 +427,7 @@ impl PaintNodeBoxInner for RuntimeCore {
             sel_ranges,
             mark_ranges,
             glyph_count,
+            mask_text,
         );
         if !recorded_plain_rect && self.wants_leaf_opacity_slot(i) {
             self.maybe_record_leaf_cycle(paint_keep::cycle::LeafCycleInfo {

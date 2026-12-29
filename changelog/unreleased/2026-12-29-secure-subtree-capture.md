@@ -1,0 +1,1 @@
+- **Subtree captures mask secure text.** Revealed fields and text inside a secure container now render as a fixed row of bullets in native, scaled, cropped and tiled captures. Live editing and layout stay unchanged.

@@ -87,8 +87,46 @@ pub(crate) fn paint_content_with(
     sel_ranges: SelRanges<'_>,
     mark_ranges: &[(usize, usize, usize)],
     glyph_count: &mut usize,
+    mask_text: bool,
 ) -> Option<usize> {
+    if mask_text {
+        core.paint_box_shape_and_pixels(i, &b);
+        return paint_capture_mask(core, i, &b, glyph_count);
+    }
     core.paint_content_inner(i, b, sel_ranges, mark_ranges, glyph_count)
+}
+
+// An inherited or revealed secret has a plaintext layout. Never use its glyphs, scroll,
+// truncation, selection or caret when emitting pixels for an exported subtree.
+#[cold]
+#[inline(never)]
+fn paint_capture_mask(core: &mut RuntimeCore, i: usize, b: &LeafBox, glyph_count: &mut usize) -> Option<usize> {
+    let n = core.tree.node(i);
+    let spec = n.text_spec()?;
+    if spec.display_str(n.input.as_deref()).is_empty() {
+        return None;
+    }
+    let s = core.env.scale;
+    let [l, t, r, bottom] = core.node_inset(n).map(|v| v * s * b.sc);
+    let content = [b.r[0] + l, b.r[1] + t, b.r[2] - r, b.r[3] - bottom];
+    let layout = leaf_measure::layout_masked_secure_snapshot(&mut core.text, spec, s);
+    let flow = TextFlow::Single(&layout);
+    let origin = [
+        text_x_flow(spec, content[0], content[2], text_width(flow.full_width() * b.sc), flow, b.sc),
+        text_y(spec, content[1], content[3], text_height(spec, flow, s) * b.sc),
+    ];
+    let group = group_lit(&core.scene, n, b.group);
+    let color = text_tint(n, core.color(n.id, P_TEXT, spec.color), group, b.press_to, b.pressed);
+    let fill = premul(color, b.o, core.paint.srgb_blend);
+    let start = core.instances.len();
+    core.paint.glyph_scratch.clear();
+    core.text.set_glyph_inks(color, &[]);
+    core.text.glyphs_for_layout_scaled(&layout, origin, b.sc, false, &mut core.paint.glyph_scratch);
+    for q in &core.paint.glyph_scratch {
+        core.instances.extend(glyph_or_image(q, &core.text, &mut core.images, fill, b.clip, b.fade));
+    }
+    *glyph_count += core.instances.len() - start;
+    Some(start)
 }
 
 trait PaintContentInner {
