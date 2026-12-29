@@ -552,20 +552,27 @@ fn web_browser_feature_gates_manifest_deps_and_js_snippets() {
         let lines: Vec<&str> = src.lines().collect();
         for (i, line) in lines.iter().enumerate() {
             if line.contains("wasm_bindgen(module =") {
-                let prev = i.checked_sub(1).and_then(|idx| lines.get(idx)).copied().unwrap_or("");
-                assert!(
-                    prev.contains(r#"feature = "web-browser""#),
-                    "{}:{} must be guarded by `feature = \"web-browser\"`, found: {prev}",
-                    path.display(),
-                    i + 1
-                );
                 let rel = path.strip_prefix(&src_root).unwrap().to_string_lossy().replace('\\', "/");
+                if rel == "persistent/web.rs" {
+                    let parent = std::fs::read_to_string(src_root.join("persistent/mod.rs")).expect("read cache module");
+                    assert!(parent.replace("\r\n", "\n").contains(
+                        "#[cfg(all(target_arch = \"wasm32\", target_os = \"unknown\", feature = \"web-browser\"))]\nmod web;"
+                    ), "IndexedDB bindings must stay inside the browser-only module");
+                } else {
+                    let prev = i.checked_sub(1).and_then(|idx| lines.get(idx)).copied().unwrap_or("");
+                    assert!(
+                        prev.contains(r#"feature = "web-browser""#),
+                        "{}:{} must be guarded by `feature = \"web-browser\"`, found: {prev}",
+                        path.display(),
+                        i + 1
+                    );
+                }
                 module_sites.push(rel);
             }
         }
     }
     module_sites.sort();
-    assert_eq!(module_sites, vec!["from_url.rs", "svg/header.rs", "transform/web.rs"]);
+    assert_eq!(module_sites, vec!["from_url.rs", "persistent/web.rs", "svg/header.rs", "transform/web.rs"]);
 }
 
 #[cfg(all(feature = "runtime", not(feature = "web-browser")))]
