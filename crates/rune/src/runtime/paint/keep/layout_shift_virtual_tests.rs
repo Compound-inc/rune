@@ -187,11 +187,18 @@ fn first_deferred_run<S: 'static>(rt: &crate::Runtime<S>) -> (usize, usize, usiz
     panic!("expected an unpinned deferred offscreen run");
 }
 
-/// Static sibling `DotCycle` that populates `PaintKeep::prev_dot_cycles`, keeping
-/// `keep_copy_siblings` and `copy_shifted_or_siblings` from absorbing the deferred offscreen run
-/// before `try_skip_deferred_cull_run` executes.
-fn dot_cycle_coalesce_barrier() -> El {
-    const BARRIER_DOTS: &[DotCycleDot] = &[DotCycleDot {
+fn deferred_test_row(i: usize) -> El {
+    let base = row()
+        .key(format!("row-{i}"))
+        .w(240.0)
+        .h(34.0)
+        .fill(rgb(0.10, 0.12, 0.16));
+    // Only a barrier in the last overscan row stops sibling copies before the deferred run.
+    if i == 14 { base.clip_in_scroll() } else { base }
+}
+
+fn dot_cycle_sibling() -> El {
+    const DOTS: &[DotCycleDot] = &[DotCycleDot {
         x: 1.0,
         y: 1.0,
         size: 2.0,
@@ -199,14 +206,14 @@ fn dot_cycle_coalesce_barrier() -> El {
         still: 1.0,
         cycle: None,
     }];
-    el().key("dot-barrier")
+    el().key("dot-sibling")
         .absolute(0.0, 230.0)
         .size(4.0, 4.0)
         .dot_cycle(DotCycle {
             view: 4.0,
             color: Color::WHITE,
             fps: 1.0,
-            dots: BARRIER_DOTS,
+            dots: DOTS,
             essential: false,
         })
 }
@@ -289,13 +296,15 @@ fn assert_deferred_inh_parity<S: 'static>(
 #[test]
 fn deferred_cull_run_preserves_descendant_inh_across_clipped_dimmed_hover_group_and_zero_opacity_rows()
 {
+    check_deferred_inh(false);
+    check_deferred_inh(true);
+}
+
+fn check_deferred_inh(spatial: bool) {
+    let _spatial = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(spatial);
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let rows = (0..100).map(|i| {
-            let base = row()
-                .key(format!("row-{i}"))
-                .w(240.0)
-                .h(34.0)
-                .fill(rgb(0.10, 0.12, 0.16));
+            let base = deferred_test_row(i);
             if i == 0 {
                 return base.hover_fill(rgb(0.26, 0.38, 0.62));
             }
@@ -335,16 +344,18 @@ fn deferred_cull_run_preserves_descendant_inh_across_clipped_dimmed_hover_group_
                     .scroll(ScrollSpec { stick_bottom: false })
                     .children(rows),
             )
-            .child(dot_cycle_coalesce_barrier())
+            .child(dot_cycle_sibling())
     }
 
     let mut rts = make_triple((), view, (656.0, 240.0), 1.0, false);
     assert!(
         !rts[1].paint.keep.or_init().dot_cycles.is_empty(),
-        "barrier sibling must populate dot_cycles to disable sibling coalescing",
+        "the unrelated sibling must still contribute a DotCycle",
     );
+    assert_eq!(rts[1].paint.spatial.is_active_entries(), spatial);
     rts[1].set_paint_keep_strict(true);
     let (list_idx, run_start, run_end) = first_deferred_run(&rts[1]);
+    assert_eq!(rts[1].tree.node(run_start).key.as_deref(), Some("row-15"));
     assert_eq!(rts[1].paint.drawn[list_idx][0].to_bits(), 16.0_f32.to_bits(), "vp should start at x=16");
     let r71 = node_by_key(&rts[1], "row-71");
     let c71 = node_by_key(&rts[1], "child-71");
@@ -369,7 +380,7 @@ fn deferred_cull_run_preserves_descendant_inh_across_clipped_dimmed_hover_group_
         assert_eq!(rt.paint.inh_scratch[c74].opacity.to_bits(), 0.0_f32.to_bits(), "{label}: zero-opacity child lost opacity");
     };
 
-    // Frame 1 (copy): run try_skip_deferred_cull_run over the full deferred offscreen run.
+    // An open spatial scope keeps content-local rows out of the window-space skip path.
     rts[1].set_paint_keep_copies(true);
     for r in &mut rts {
         r.pointer_move(36.0, 17.0);
@@ -377,7 +388,7 @@ fn deferred_cull_run_preserves_descendant_inh_across_clipped_dimmed_hover_group_
     let skips = step_triple_with_skips(&mut rts, 1.0 / 60.0);
     assert_eq!(
         skips,
-        [(run_start, run_end)],
+        (!spatial).then_some((run_start, run_end)).as_slice(),
         "deferred-inh-preserve copy-1: expected exact deferred cull skip range",
     );
     assert!(
@@ -418,7 +429,7 @@ fn deferred_cull_run_preserves_descendant_inh_across_clipped_dimmed_hover_group_
     let skips = step_triple_with_skips(&mut rts, 1.0 / 60.0);
     assert_eq!(
         skips,
-        [(run_start, run_end)],
+        (!spatial).then_some((run_start, run_end)).as_slice(),
         "deferred-inh-preserve copy-2: expected exact deferred cull skip range",
     );
     assert_triple_parity(&rts, "deferred-inh-preserve copy-2");
@@ -453,7 +464,7 @@ fn deferred_cull_run_preserves_descendant_inh_across_clipped_dimmed_hover_group_
     let skips = step_triple_with_skips(&mut rts, 1.0 / 60.0);
     assert_eq!(
         skips,
-        [(run_start, run_end)],
+        (!spatial).then_some((run_start, run_end)).as_slice(),
         "deferred-inh-preserve copy-3: expected exact deferred cull skip range",
     );
     assert_triple_parity(&rts, "deferred-inh-preserve copy-3");
@@ -462,6 +473,8 @@ fn deferred_cull_run_preserves_descendant_inh_across_clipped_dimmed_hover_group_
 
     rts[1].set_paint_keep_copies(false);
     for r in &mut rts {
+        // Change hover so the spatial pass paints instead of only updating the scroll transform.
+        if spatial { r.pointer_move(600.0, 17.0); }
         let _ = r.update_if(|_, tx| {
             tx.scroll_to_y("vp", 16.0);
             false
@@ -496,13 +509,15 @@ fn deferred_cull_run_preserves_descendant_inh_across_clipped_dimmed_hover_group_
 
 #[test]
 fn deferred_cull_run_stops_at_row_boundary_on_outer_clip_resize_when_row_modifies_inh() {
+    check_deferred_resize(false);
+    check_deferred_resize(true);
+}
+
+fn check_deferred_resize(spatial: bool) {
+    let _spatial = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(spatial);
     fn view(_: &(), _: &mut Cx<()>) -> El {
         let rows = (0..100).map(|i| {
-            let base = row()
-                .key(format!("row-{i}"))
-                .w(240.0)
-                .h(34.0)
-                .fill(rgb(0.10, 0.12, 0.16));
+            let base = deferred_test_row(i);
             match i {
                 70 => base.child(
                     el().key("mod-70")
@@ -538,16 +553,18 @@ fn deferred_cull_run_stops_at_row_boundary_on_outer_clip_resize_when_row_modifie
                     .scroll(ScrollSpec { stick_bottom: false })
                     .children(rows),
             )
-            .child(dot_cycle_coalesce_barrier())
+            .child(dot_cycle_sibling())
     }
 
     let mut rts = make_triple((), view, (640.0, 240.0), 1.0, false);
     assert!(
         !rts[1].paint.keep.or_init().dot_cycles.is_empty(),
-        "barrier sibling must populate dot_cycles to disable sibling coalescing",
+        "the unrelated sibling must still contribute a DotCycle",
     );
+    assert_eq!(rts[1].paint.spatial.is_active_entries(), spatial);
     rts[1].set_paint_keep_strict(true);
     let (list_idx, run_start, run_end) = first_deferred_run(&rts[1]);
+    assert_eq!(rts[1].tree.node(run_start).key.as_deref(), Some("row-15"));
     let r70 = node_by_key(&rts[1], "row-70");
     let m70 = node_by_key(&rts[1], "mod-70");
     let r71 = node_by_key(&rts[1], "row-71");
@@ -570,11 +587,11 @@ fn deferred_cull_run_stops_at_row_boundary_on_outer_clip_resize_when_row_modifie
             r.set_viewport((w, 240.0), 1.0);
         }
         let skips = step_triple_with_skips(&mut rts, 1.0 / 60.0);
-        let label = format!("deferred-inh-resize w={w}");
+        let label = format!("deferred-inh-resize w={w} spatial={spatial}");
         assert_eq!(
             skips.first().copied(),
-            Some((run_start, r70)),
-            "{label}: expected deferred cull skip to stop strictly at row-70 ({run_start}..{r70}), got {skips:?}",
+            (!spatial).then_some((run_start, r70)),
+            "{label}: unexpected deferred prefix before row-70 ({run_start}..{r70}), got {skips:?}",
         );
         assert!(
             skips.iter().all(|&(s, e)| e > s && (e <= r70 || s >= r74)),
@@ -687,8 +704,7 @@ fn clip_fade_scroll_container_skips_strictly_offscreen_subtrees_and_matches_fres
     assert_triple_parity(&rts, "clip-fade-scroll-1");
     assert_deferred_inh_parity(&rts[1], &rts[2], 0..rts[1].tree.live_len(), "clip-fade-scroll-1");
 
-    // Frame 2: same scroll offset with a dirty row immediately before `run_start` so sibling
-    // coalescing stops there and `try_skip_deferred_cull_run` runs under `clip_fade`.
+    // Mark the last materialized row dirty so sibling copies stop before the deferred run.
     let (_, run_start, run_end) = first_deferred_run(&rts[1]);
     let run_row = rts[1].tree.node(run_start)
         .key
@@ -712,9 +728,13 @@ fn clip_fade_scroll_container_skips_strictly_offscreen_subtrees_and_matches_fres
     let off_skips2 = take_offscreen_subtree_skip_ranges();
     rts[2].paint.keep.or_insert().off_once = true;
     rts[2].frame(1.0 / 60.0);
-    assert!(
-        def_skips.iter().any(|&(s, e)| s == run_start && e == r90),
-        "clean deferred offscreen run under clip_fade must bulk-skip ({run_start}..{r90}); got {def_skips:?}",
+    // The commit can materialize more overscan at the same offset.
+    let (_, start, end) = first_deferred_run(&rts[1]);
+    assert!(run_start <= start && start + 1 < r90 && end == run_end);
+    assert_eq!(
+        def_skips,
+        [(start, r90), (c90 + 1, end)],
+        "clip_fade must skip both clean runs around the dirty row",
     );
     assert!(
         off_skips2.iter().any(|&(s, e)| s == r90 && e == c90 + 1),

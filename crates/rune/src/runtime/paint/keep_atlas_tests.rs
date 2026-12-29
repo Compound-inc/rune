@@ -27,17 +27,17 @@ fn fill_atlas_to_pages(ts: &mut crate::text::TextSystem, target_pages: usize) {
 fn fill_atlas_page_near_full(ts: &mut crate::text::TextSystem, page: usize) {
     let mut quads = Vec::new();
     let sample = "ABCDEFGH";
-    // Leave ~128-208 rows free on `page` so a first 140px line lands on it (marking it
-    // `Use::ThisFrame`) and subsequent 140px lines overflow it and evict an older page mid-frame.
+    // The active shelf can grow taller. Leave room for one shelf of 140px text
+    // from its origin so the burst uses this page before evicting an older one.
     for step in 0..800u32 {
-        if ts.atlas.page_rows(page) >= 1840 {
+        if ts.atlas.shelf(page).y >= 1840 {
             break;
         }
         let sz = 40.0 + step as f32 * 0.05;
         ts.glyphs(sample, TextStyle::new(sz, 400.0), 1.0, [0.0, 0.0], &mut quads);
     }
     assert!(
-        ts.atlas.page_rows(page) >= 1840 && ts.atlas.page_rows(page) < 1920,
+        ts.atlas.shelf(page).y >= 1840 && ts.atlas.page_rows(page) < 1920,
         "unexpected page {page} row fill: {}",
         ts.atlas.page_rows(page),
     );
@@ -283,6 +283,8 @@ fn mid_frame_atlas_eviction_invalidates_scroll_shifted_paint_keep() {
     fresh.frame(dt);
     assert_eq!(copy.core().text.atlas.resets(), 0);
 
+    let scroller = copy.tree.iter_nodes().find(|n| n.named("scroller")).unwrap().id;
+    let scroll_before = copy.scroll.scrolls[&scroller].offset;
     // Combine a scroll shift on `scroller` (at y = 524..704) with a mid-frame page-0 eviction in `stream`.
     let burst = vec![
         "ABCDEFGHIJKL".to_string(),
@@ -312,6 +314,7 @@ fn mid_frame_atlas_eviction_invalidates_scroll_shifted_paint_keep() {
     );
     assert!(copy.core().text.atlas.resets() >= 1);
     assert_eq!(strict.paint_keep_mismatches(), 0);
+    assert!(copy.scroll.scrolls[&scroller].offset > scroll_before, "eviction frame must scroll");
     assert_copy_and_fresh_match(&copy, &fresh, "scroll-shifted mid-frame eviction");
 }
 
@@ -729,9 +732,8 @@ fn scoped_paint_keep_survives_single_page_eviction_across_frames_and_mid_frame()
     fresh.frame(dt);
     assert_copy_and_fresh_match(&copy, &fresh, "scoped pre-eviction");
 
-    // 1. Mid-frame single-page eviction: mutate leading `stream` so page 1 fills and evicts
-    //    page 0 mid-frame before visiting surviving_p1 (page 1), chrome_box (no glyphs), and
-    //    evicted_p0 (page 0). PaintKeep stays ON and keeps unaffected suffix subtrees!
+    // The leading stream fills the last steady page before the suffix is visited.
+    let steady = copy.core().text.atlas.steady_pages();
     let resets_before_mid = copy.core().text.atlas.resets();
     let gens_before_mid = copy.core().text.atlas.page_gens();
     let burst = vec![
@@ -740,7 +742,6 @@ fn scoped_paint_keep_survives_single_page_eviction_across_frames_and_mid_frame()
         "YZ0123456789".to_string(),
     ];
     for rt in [&mut strict, &mut copy, &mut fresh] {
-        let steady = rt.core().text.atlas.steady_pages();
         keep_pages_warmer_than_page0(&mut rt.core_mut().text, 2..steady - 1);
         let lines = burst.clone();
         rt.update(|s, _| {
@@ -758,8 +759,8 @@ fn scoped_paint_keep_survives_single_page_eviction_across_frames_and_mid_frame()
         "stream burst must evict page 0 mid-frame (before={gens_before_mid:?}, after={gens_after_mid:?})",
     );
     assert_eq!(
-        gens_after_mid[1], gens_before_mid[1],
-        "surviving_p1 on page 1 must stay intact across mid-frame eviction",
+        gens_after_mid[1..steady], gens_before_mid[1..steady],
+        "all other steady pages must survive mid-frame eviction",
     );
     assert!(copy.core().text.atlas.resets() > resets_before_mid, "stream burst must trigger mid-frame eviction");
     assert!(copy.core().paint.keep.or_init().on, "mid-frame single-page eviction must keep PaintKeep enabled");
@@ -771,17 +772,16 @@ fn scoped_paint_keep_survives_single_page_eviction_across_frames_and_mid_frame()
     assert_eq!(strict.paint_keep_mismatches(), 0);
     assert_copy_and_fresh_match(&copy, &fresh, "scoped mid-frame eviction");
 
-    // 2. Frame-boundary single-page eviction: shrink `stream` back to a single small glyph, fill
-    //    page 0 until `full == true` (opening temporary overflow page 2), settle one frame so
-    //    page 0 has much lower live texels than surviving_p1 on page 1, then run a quiet frame
-    //    where `begin_frame_with_pins` evicts page 0 while PaintKeep keeps page 1 + chrome_box.
+    // Exiting lines would keep page 0 hotter than the surviving label on page 1.
     for rt in [&mut strict, &mut copy, &mut fresh] {
-        rt.update(|s, _| {
+        rt.update(|s, tx| {
+            tx.instant();
             s.stream_lines = vec!["a".into()];
             s.stream_size = 14.0;
         });
         rt.frame(dt);
-        let overflow_pages = rt.core().text.atlas.steady_pages() + 1;
+        keep_pages_warmer_than_page0(&mut rt.core_mut().text, 2..steady);
+        let overflow_pages = steady + 1;
         fill_atlas_to_pages(&mut rt.core_mut().text, overflow_pages);
         let overflow_idx = overflow_pages - 1;
         let mut quads = Vec::new();
@@ -797,14 +797,16 @@ fn scoped_paint_keep_survives_single_page_eviction_across_frames_and_mid_frame()
             overflow_pages,
             "filler must mark all steady pages full and open an overflow page",
         );
+        // Direct atlas writes leave idle paint eligible. Run both frame boundaries
+        // to age the filler glyphs first, then reclaim the cold page and overflow.
+        rt.core_mut().paint.fast.or_insert().clear_idle_stamp();
         rt.frame(dt);
-        let steady = rt.core().text.atlas.steady_pages();
         keep_pages_warmer_than_page0(&mut rt.core_mut().text, 2..steady);
+        rt.core_mut().paint.fast.or_insert().clear_idle_stamp();
     }
-    // Re-warm PaintKeep on a clean frame with all steady pages full (and overflow reclaimed above),
-    // verifying the frame-boundary eviction evicts page 0 while keeping page 1 + chrome_box copied.
     let resets_before_fb = copy.core().text.atlas.resets();
     let gens_before_fb = copy.core().text.atlas.page_gens();
+    assert_eq!(gens_before_fb[..steady], gens_after_mid[..steady], "filler evicted a steady page");
     strict.frame(dt);
     copy.frame(dt);
     fresh.core_mut().paint.keep.or_insert().off_once = true;
@@ -815,9 +817,10 @@ fn scoped_paint_keep_survives_single_page_eviction_across_frames_and_mid_frame()
         "quiet frame with all steady pages full must evict page 0 (before={gens_before_fb:?}, after={gens_after_fb:?})",
     );
     assert_eq!(
-        gens_after_fb[1], gens_before_fb[1],
-        "surviving_p1 on page 1 must stay intact across frame-boundary eviction",
+        gens_after_fb[1..steady], gens_before_fb[1..steady],
+        "all other steady pages must survive frame-boundary eviction",
     );
+    assert_eq!(copy.core().text.atlas.page_count(), steady);
     assert!(
         copy.core().text.atlas.resets() > resets_before_fb,
         "quiet frame with all steady pages full must trigger frame-boundary eviction",

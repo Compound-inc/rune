@@ -1,0 +1,1 @@
+- **Less work when controls appear and disappear.** Retained painting keeps the changes needed to update both copies of the view tree, even across consecutive structural edits.

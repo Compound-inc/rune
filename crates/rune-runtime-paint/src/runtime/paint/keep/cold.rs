@@ -55,6 +55,7 @@ pub(super) fn reset_verify(k: &mut PaintKeep, n: usize) {
     k.cur_layer_order_gen = None; k.same_layer_order = false; k.lifted_stamp = None;
     k.clear_deferred_recs();
     k.clear_same_id_topo();
+    k.pending_topo.clear();
     if k.track_reasons { k.record_begin_off(ctx.n, ctx.has_flights, ctx.prev_key, ctx.key, ctx.retry_stamp_ok, ctx.was_off_once, false); }
     scan::sync_focus_stamp(k, ctx.cur_focus, ctx.cur_focus_flags, ctx.cur_default_ring);
     k.prev_link_nodes = ctx.cur_links;

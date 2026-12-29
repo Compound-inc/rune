@@ -219,6 +219,10 @@ fn paint_contained_non_integer_dx_bails_and_matches_fresh() {
 
 #[test]
 fn paint_contained_clip_expansion_exposing_clipped_child_repaints_without_dropping_children() {
+    super::tests::check_scroll_paths(check_clip_expansion);
+}
+
+fn check_clip_expansion(spatial: bool) {
     struct State {
         w: Live<f32>,
     }
@@ -300,7 +304,17 @@ fn paint_contained_clip_expansion_exposing_clipped_child_repaints_without_droppi
         assert!(strict.paint.keep.or_init().verify_shift[clip_idx].is_none(), "pane exposing clipped child must bail and repaint");
     }
     assert!(copy.paint.seen[exposed_idx], "newly-exposed child must be painted after clip expansion");
-    assert_bit_exact(&copy, &fresh, "clip_expansion_exposing_child");
+    if spatial {
+        // Copy promotes the pane to a spatial node while fresh encodes its clip inline.
+        use super::shadow_tests::cpu_render_frame;
+        assert!(!copy.spatial_nodes().is_empty());
+        assert_eq!(copy.spatial_nodes(), strict.spatial_nodes());
+        assert_bit_exact(&copy, &strict, "clip_expansion_spatial");
+        let vp = (460.0, 220.0);
+        assert!(cpu_render_frame(&copy, vp, 1.0) == cpu_render_frame(&fresh, vp, 1.0), "expanded pane pixels differ");
+    } else {
+        assert_bit_exact(&copy, &fresh, "clip_expansion_exposing_child");
+    }
 }
 
 #[test]

@@ -29,6 +29,11 @@ struct TableState {
     rich: bool,
 }
 
+fn table_runtime(rows: usize, rich: bool, scale: f32) -> Runtime<TableState> {
+    let state = TableState { rows, clicks: Vec::new(), rich };
+    Runtime::new(state, table_view, (1100.0, 700.0), Env::new(true, scale))
+}
+
 fn table_view(s: &TableState, _: &mut Cx<TableState>) -> El {
     let rich = s.rich;
     let list = col()
@@ -80,6 +85,7 @@ pub(super) fn assert_matches_fresh<S: 'static>(rt: &mut Runtime<S>, fresh: &mut 
     assert_eq!(a.len(), b.len(), "{label}: instance byte count differs");
     assert_eq!(a, b, "{label}: instances are not byte-identical");
 
+    assert_eq!(rt.spatial_nodes(), fresh.spatial_nodes(), "{label}: spatial nodes differ");
     let s = rt.env.scale;
     let pow2 = is_pow2_scale(s);
     // Match `shift/verify.rs`: exact at power-of-two scales, and 4-ULP scaled tolerance with a
@@ -130,18 +136,8 @@ pub(super) fn assert_matches_fresh<S: 'static>(rt: &mut Runtime<S>, fresh: &mut 
 fn virtual_rows_scroll_copies_rows_and_matches_fresh_paint() {
     let _spatial = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(false);
     for scale in [1.0, 1.25, 1.5, 2.0] {
-        let mut rt = Runtime::new(
-            TableState { rows: 10_000, clicks: Vec::new(), rich: false },
-            table_view,
-            (1100.0, 700.0),
-            Env::new(true, scale),
-        );
-        let mut fresh = Runtime::new(
-            TableState { rows: 10_000, clicks: Vec::new(), rich: false },
-            table_view,
-            (1100.0, 700.0),
-            Env::new(true, scale),
-        );
+        let mut rt = table_runtime(10_000, false, scale);
+        let mut fresh = table_runtime(10_000, false, scale);
         let settle = |r: &mut Runtime<TableState>| {
             for _ in 0..120 { if !r.frame(1.0 / 120.0) { break; } }
             r.update(|_, tx| { tx.scroll_to_y("table", 5000.0 * ROW_H); });
@@ -194,26 +190,37 @@ fn virtual_rows_scroll_copies_rows_and_matches_fresh_paint() {
     }
 }
 
+pub(super) fn check_scroll_paths(run: fn(bool)) {
+    for spatial in [false, true] {
+        let _guard = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(spatial);
+        run(spatial);
+    }
+}
+
+fn assert_scroll_reuse(spatial: bool, fast_frames: u64, frames: u64, kept: usize, floor: usize) {
+    if spatial {
+        // Pure scrolling bypasses shifted copies and leaves last_kept unchanged.
+        assert!(fast_frames >= 3 * frames / 4, "only {fast_frames}/{frames} spatial scroll frames");
+    } else {
+        assert!(kept > floor, "expected >{floor} shifted nodes, got {kept}");
+    }
+}
+
 #[test]
 fn table_style_rows_with_hover_press_clip_truncate_and_help_match_fresh_paint() {
-    let mut rt = Runtime::new(
-        TableState { rows: 10_000, clicks: Vec::new(), rich: true },
-        table_view,
-        (1100.0, 700.0),
-        Env::new(true, 2.0),
-    );
-    let mut fresh = Runtime::new(
-        TableState { rows: 10_000, clicks: Vec::new(), rich: true },
-        table_view,
-        (1100.0, 700.0),
-        Env::new(true, 2.0),
-    );
+    check_scroll_paths(check_rich_rows);
+}
+
+fn check_rich_rows(spatial: bool) {
+    let mut rt = table_runtime(10_000, true, 2.0);
+    let mut fresh = table_runtime(10_000, true, 2.0);
     for r in [&mut rt, &mut fresh] {
         for _ in 0..120 { if !r.frame(1.0 / 120.0) { break; } }
         r.update(|_, tx| { tx.scroll_to_y("table", 5000.0 * ROW_H); });
         for _ in 0..120 { r.frame(1.0 / 120.0); }
     }
     rt.paint.keep.or_insert().force_copy = true;
+    let hits_before = rt.paint.spatial.fast_scroll_hits;
     let mut max_kept = 0usize;
     for step in 0..30 {
         let delta = if step < 15 { -3.5 } else { 3.5 };
@@ -225,7 +232,7 @@ fn table_style_rows_with_hover_press_clip_truncate_and_help_match_fresh_paint() 
         max_kept = max_kept.max(rt.paint.keep.or_init().last_kept);
         assert_matches_fresh(&mut rt, &mut fresh, &format!("rich step={step}"));
     }
-    assert!(max_kept > 1000, "rich table rows should copy on scroll, got {max_kept}");
+    assert_scroll_reuse(spatial, rt.paint.spatial.fast_scroll_hits - hits_before, 30, max_kept, 1000);
 
     // Clicking a copied visible row still delivers the press to the exact right row.
     rt.pointer_down(100.0, 200.0);
@@ -241,6 +248,10 @@ fn table_style_rows_with_hover_press_clip_truncate_and_help_match_fresh_paint() 
 
 #[test]
 fn scroll_wide_with_sticky_header_matches_fresh_paint() {
+    check_scroll_paths(check_sticky_rows);
+}
+
+fn check_sticky_rows(spatial: bool) {
     struct Wide {
         rows: usize,
     }
@@ -284,6 +295,7 @@ fn scroll_wide_with_sticky_header_matches_fresh_paint() {
         for _ in 0..60 { r.frame(1.0 / 120.0); }
     }
     rt.paint.keep.or_insert().force_copy = true;
+    let hits_before = rt.paint.spatial.fast_scroll_hits;
     let mut max_kept = 0usize;
     for step in 0..16 {
         let dy = if step < 8 { -5.0 } else { 5.0 };
@@ -295,7 +307,7 @@ fn scroll_wide_with_sticky_header_matches_fresh_paint() {
         max_kept = max_kept.max(rt.paint.keep.or_init().last_kept);
         assert_matches_fresh(&mut rt, &mut fresh, &format!("sticky vertical step={step}"));
     }
-    assert!(max_kept > 500, "rows below sticky header should copy on scroll, got {max_kept}");
+    assert_scroll_reuse(spatial, rt.paint.spatial.fast_scroll_hits - hits_before, 16, max_kept, 500);
 
     // Also scroll horizontally and verify exact match.
     for step in 0..10 {
@@ -311,6 +323,10 @@ fn scroll_wide_with_sticky_header_matches_fresh_paint() {
 
 #[test]
 fn soft_fade_and_rounded_clip_viewport_match_fresh_paint() {
+    check_scroll_paths(check_clipped_rows);
+}
+
+fn check_clipped_rows(spatial: bool) {
     struct State {
         fade: bool,
     }
@@ -347,6 +363,7 @@ fn soft_fade_and_rounded_clip_viewport_match_fresh_paint() {
             for _ in 0..60 { r.frame(1.0 / 120.0); }
         }
         rt.paint.keep.or_insert().force_copy = true;
+        let hits_before = rt.paint.spatial.fast_scroll_hits;
         let mut max_kept = 0usize;
         for step in 0..16 {
             rt.wheel(200.0, 200.0, -4.0);
@@ -357,24 +374,18 @@ fn soft_fade_and_rounded_clip_viewport_match_fresh_paint() {
             max_kept = max_kept.max(rt.paint.keep.or_init().last_kept);
             assert_matches_fresh(&mut rt, &mut fresh, &format!("fade={fade} step={step}"));
         }
-        assert!(max_kept > 60, "fade={fade}: interior and offscreen rows should still copy, got {max_kept}");
+        assert_scroll_reuse(spatial && !fade, rt.paint.spatial.fast_scroll_hits - hits_before, 16, max_kept, 60);
     }
 }
 
 #[test]
 fn a11y_bounds_offscreen_and_onscreen_match_fresh_paint() {
-    let mut rt = Runtime::new(
-        TableState { rows: 1000, clicks: Vec::new(), rich: false },
-        table_view,
-        (1100.0, 700.0),
-        Env::new(true, 2.0),
-    );
-    let mut fresh = Runtime::new(
-        TableState { rows: 1000, clicks: Vec::new(), rich: false },
-        table_view,
-        (1100.0, 700.0),
-        Env::new(true, 2.0),
-    );
+    check_scroll_paths(check_accessible_rows);
+}
+
+fn check_accessible_rows(spatial: bool) {
+    let mut rt = table_runtime(1000, false, 2.0);
+    let mut fresh = table_runtime(1000, false, 2.0);
     let mut link_rt = AccessibilityLink::new();
     let mut link_fresh = AccessibilityLink::new();
     link_rt.activate();
@@ -388,6 +399,7 @@ fn a11y_bounds_offscreen_and_onscreen_match_fresh_paint() {
     }
 
     rt.paint.keep.or_insert().force_copy = true;
+    let hits_before = rt.paint.spatial.fast_scroll_hits;
     for step in 0..10 {
         rt.wheel(500.0, 300.0, -4.0);
         rt.frame(1.0 / 120.0);
@@ -406,7 +418,7 @@ fn a11y_bounds_offscreen_and_onscreen_match_fresh_paint() {
             }
         }
     }
-    assert!(rt.paint.keep.or_init().last_kept > 1000, "a11y active should still copy shifted rows");
+    assert_scroll_reuse(spatial, rt.paint.spatial.fast_scroll_hits - hits_before, 10, rt.paint.keep.or_init().last_kept, 1000);
 }
 
 #[test]

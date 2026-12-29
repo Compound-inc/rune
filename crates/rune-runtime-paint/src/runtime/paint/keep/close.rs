@@ -223,6 +223,7 @@ impl PaintKeepCloseCoreExt for RuntimeCore {
                 has_sticky: self.tree.has_sticky,
             };
             let next_guard = (!scene_pending && !defer_pending && guard.key.is_some()).then_some(guard);
+            // After capture the previous stamps are scratch until keep_swap clears them.
             if k.cur_bank_stamps.len() == cap
                 && (!k.swapped_from_bank || k.bank_text_release_gen == self.tree.text_release_gen)
             {
@@ -230,9 +231,9 @@ impl PaintKeepCloseCoreExt for RuntimeCore {
                 k.bank.finish_capture(next_guard, 0, n);
                 #[cfg(debug_assertions)]
                 {
-                    let mut expected = Vec::new();
-                    super::bank::capture_all(&mut expected, &mut k.bank, &self.scene, &self.tree, geom, &self.text, inh);
-                    debug_assert!(k.cur_bank_stamps == expected, "pre-captured BankStamp diverged from capture_all");
+                    let expected = &mut k.prev_bank_stamps;
+                    super::bank::capture_all(expected, &mut k.bank, &self.scene, &self.tree, geom, &self.text, inh);
+                    debug_assert!(k.cur_bank_stamps == *expected, "pre-captured BankStamp diverged from capture_all");
                 }
             } else if !k.swapped_from_bank
                 && k.on
@@ -272,9 +273,9 @@ impl PaintKeepCloseCoreExt for RuntimeCore {
                 k.bank.finish_capture(next_guard, copied, recomputed);
                 #[cfg(debug_assertions)]
                 if incremental.is_some() {
-                    let mut expected = Vec::new();
-                    super::bank::capture_all(&mut expected, &mut k.bank, &self.scene, &self.tree, geom, &self.text, inh);
-                    debug_assert!(k.cur_bank_stamps == expected, "incremental BankStamp diverged from capture_all");
+                    let expected = &mut k.prev_bank_stamps;
+                    super::bank::capture_all(expected, &mut k.bank, &self.scene, &self.tree, geom, &self.text, inh);
+                    debug_assert!(k.cur_bank_stamps == *expected, "incremental BankStamp diverged from capture_all");
                 }
             } else {
                 super::bank::capture_all(

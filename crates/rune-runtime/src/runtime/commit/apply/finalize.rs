@@ -294,8 +294,12 @@ impl RuntimeCore {
                 && !bumped_reused_epoch
                 && undo.inserted.is_empty()
                 && undo.exiting_changed.is_empty()
-                && summary.virtual_list.is_empty()
-                && summary.node_lists.live.is_empty();
+                && summary.node_lists.live.is_empty()
+                // Paint already splits clean spans at known virtual roots. New roots need a full scan.
+                && (summary.virtual_list.is_empty() || {
+                    let old = self.tree.old_tree_view(&scratch.old_tree, &undo);
+                    summary.virtual_list.iter().all(|&s| old.old_node(s).is_some_and(|n| n.virtual_list()))
+                });
             let dirty_clean = base_clean
                 && if undo.updated_nodes.len().saturating_mul(delta.updated.len()) <= 1024 {
                     undo.updated_nodes.iter().all(|(s, prev)| {

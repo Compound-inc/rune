@@ -933,3 +933,64 @@ fn rest_and_trim_after_parking_memo_then_same_topo_commits_stay_in_sync() {
         }
     }
 }
+
+#[test]
+fn clean_spans_exclude_new_and_reordered_virtual_roots() {
+    use crate::{GrowthSpec, ScrollSpec};
+
+    #[derive(Default)]
+    struct State {
+        windowed: bool,
+        hot: usize,
+        reversed: bool,
+    }
+
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let keys = if s.reversed { ["b", "a"] } else { ["a", "b"] };
+        col().w_full().h_full().children(keys.map(|key| {
+            let list = col().key(format!("list-{key}")).w_full().growth(GrowthSpec::default());
+            let list = if s.windowed || key == "b" { list.virtualize(24.0) } else { list };
+            col().key(key).w_full().h(120.0)
+                .scroll(ScrollSpec { stick_bottom: false })
+                .child(list.children((0..4).map(|i| {
+                    let color = if i == s.hot { Color::WHITE } else { Color::BLACK };
+                    el().key(format!("row-{i}")).w_full().h(24.0).fill(color).hover_fill(Color::WHITE)
+                })))
+        }))
+    }
+
+    let viewport = (240.0, 300.0);
+    let env = Env::new(true, 1.0);
+    let mut rt = Runtime::new(State::default(), view, viewport, env);
+    let mut fresh = Runtime::new(State::default(), view, viewport, env);
+    rt.set_paint_keep_strict(true);
+    rt.set_paint_keep_copies(true);
+    rt.frame(0.0);
+    fresh.frame(0.0);
+    let list = node_idx(&rt, "list-a");
+    for (hot, windowed, fast) in [(1, false, true), (2, true, false), (3, true, true)] {
+        fresh.core_mut().paint.keep.or_insert().off_once = true;
+        for r in [&mut rt, &mut fresh] {
+            r.update(|s, tx| {
+                tx.instant();
+                s.windowed = windowed;
+                s.hot = hot;
+            });
+            r.frame(DT);
+        }
+        let k = rt.core().paint.keep.or_init();
+        assert!(k.last_same_topo_fast, "step {hot}: topology changed");
+        assert_eq!(rt.core().tree.node(list).virtual_list(), windowed);
+        assert_eq!(k.last_clean_span_fast, fast, "step {hot}: clean span path");
+        assert_paint_parity(&rt, &fresh, true, &format!("switch virtual root step {hot}"));
+    }
+
+    rt.set_paint_keep_copies(false);
+    rt.update(|s, tx| { s.reversed = true; tx.instant(); });
+    rt.frame(DT);
+    assert!(node_idx(&rt, "list-a") < node_idx(&rt, "list-b"));
+    rt.pointer_move(12.0, 10.0);
+    rt.frame(DT);
+    assert!(rt.core().paint.keep.or_init().last_clean_span_fast);
+    assert_eq!(rt.paint_keep_mismatches(), 0);
+}

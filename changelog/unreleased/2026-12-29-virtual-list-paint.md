@@ -1,0 +1,1 @@
+- **Less work when updating virtual lists.** Retained painting skips unchanged rows when list roots keep their slots and tracks those roots correctly after lists change order.

@@ -712,6 +712,7 @@ impl ParkedPaintFrame {
         k.deferred_recs_all = false;
         k.deferred_recs_stamp = None;
         k.clear_same_id_topo();
+        k.pending_topo.clear();
         k.bank.on_retry();
         k.swapped_from_bank = true;
     }

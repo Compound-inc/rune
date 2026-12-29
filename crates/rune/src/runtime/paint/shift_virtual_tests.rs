@@ -59,6 +59,7 @@ fn list_window_range<S: 'static>(rt: &Runtime<S>, list_key: &str) -> std::ops::R
 
 #[test]
 fn virtual_rows_window_moves_copy_surviving_rows_and_match_fresh_across_scales() {
+    let _spatial = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(false);
     const ROW_H: f32 = 128.0;
     const VIEW_H: f32 = 512.0;
     const ROWS: usize = 200;
@@ -69,6 +70,8 @@ fn virtual_rows_window_moves_copy_surviving_rows_and_match_fresh_across_scales()
             .key("rows")
             .w_full()
             .growth(GrowthSpec::default())
+            // The copy floor assumes a stable overlap of mounted rows across window moves.
+            .virtual_overscan(2.0, 1.75)
             .virtual_rows(
                 ROWS,
                 ROW_H,
@@ -227,6 +230,7 @@ fn virtual_rows_rebased_past_threshold_copies_surviving_rows_across_window_moves
             .key("rows")
             .w_full()
             .growth(GrowthSpec::default())
+            .virtual_overscan(2.0, 1.75)
             .virtual_rows(
                 ROWS,
                 ROW_H,
@@ -326,6 +330,7 @@ fn virtual_rows_rebased_past_threshold_copies_surviving_rows_across_window_moves
 
 #[test]
 fn virtual_rows_prepend_remove_and_dynamic_height_keep_anchor_and_match_fresh() {
+    let _spatial = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(false);
     const VIEW_H: f32 = 400.0;
 
     #[derive(Clone)]
@@ -352,6 +357,7 @@ fn virtual_rows_prepend_remove_and_dynamic_height_keep_anchor_and_match_fresh() 
             .key("rows")
             .w_full()
             .growth(GrowthSpec::default())
+            .virtual_overscan(2.0, 1.75)
             .instant_changes()
             .virtual_rows(
                 s.ids.len(),

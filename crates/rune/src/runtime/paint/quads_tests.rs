@@ -96,6 +96,13 @@ fn translated_unclipped_text_hits_quads_and_matches_uncached() {
 /// painting bit-for-bit with zero `PaintKeep` mismatches.
 #[test]
 fn translated_clipped_and_faded_text_hits_quads_and_matches_uncached() {
+    for spatial in [false, true] {
+        let _guard = rune_runtime::runtime::paint::spatial::guard_spatial_nodes_for_test(spatial);
+        check_clipped_text_scroll(spatial);
+    }
+}
+
+fn check_clipped_text_scroll(spatial: bool) {
     fn scroll_view(_: &(), _: &mut Cx<()>) -> El {
         let mut content = col().w(360.0).gap(6.0).py(8.0);
         for i in 0..10 {
@@ -151,11 +158,12 @@ fn translated_clipped_and_faded_text_hits_quads_and_matches_uncached() {
     }
     assert_eq!(instance_bytes(&cached), instance_bytes(&uncached));
 
-    // Step 1: force paint_content to run on every scroll step (off_once = true) so TextQuads itself
-    // handles both unclipped interior rows and rows partially clipped by the viewport & ScrollFade.
+    // Only flat scrolling translates text through TextQuads. Spatial frames move the clip separately.
+    let mut moved = false;
     for step in 0..24 {
         let dy = if step < 16 { -4.0 } else { 4.0 };
         let copies_before = cached.paint.quads_copied();
+        let previous_offset = cached.spatial_nodes().get(1).map(|n| n.offset);
         cached.wheel(100.0, 80.0, dy);
         cached.paint.keep.or_insert().off_once = true;
         cached.frame(1.0 / 120.0);
@@ -164,16 +172,26 @@ fn translated_clipped_and_faded_text_hits_quads_and_matches_uncached() {
         uncached.paint.keep.or_insert().off_once = true;
         uncached.frame(1.0 / 120.0);
 
-        assert!(
-            cached.paint.quads_copied() > copies_before,
-            "step={step}: expected TextQuads hits while scrolling through clip & fade"
-        );
+        if spatial {
+            let offset = cached.spatial_nodes().get(1).expect("scroll node").offset;
+            moved |= previous_offset.is_some_and(|prev| prev != offset);
+            assert_eq!(cached.spatial_nodes(), uncached.spatial_nodes(), "step={step}: spatial nodes differ");
+        } else {
+            assert!(
+                cached.paint.quads_copied() > copies_before,
+                "step={step}: expected TextQuads hits while scrolling through clip & fade"
+            );
+        }
         assert_eq!(
             instance_bytes(&cached),
             instance_bytes(&uncached),
             "step={step}: clipped/faded scroll frame must match uncached bit-for-bit"
         );
         assert_eq!(cached.stats.glyphs, uncached.stats.glyphs);
+    }
+
+    if spatial {
+        assert!(moved, "expected the spatial scroll offset to change");
     }
 
     // Step 2: run with PaintKeep active as well and verify zero strict keep mismatches.

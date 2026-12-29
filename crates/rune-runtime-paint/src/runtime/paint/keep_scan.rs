@@ -477,7 +477,11 @@ impl PaintKeep {
     }
 
     #[inline]
-    #[doc(hidden)] pub fn clear_same_id_topo(&mut self) { self.same_topo.valid = false; self.same_topo.clean_spans.clear(); self.pending_topo.clear(); }
+    #[doc(hidden)] pub fn clear_same_id_topo(&mut self) {
+        // Structural edits invalidate clean spans, but the previous paint buffer still needs their deltas.
+        self.same_topo.valid = false;
+        self.same_topo.clean_spans.clear();
+    }
 
     #[inline]
     #[doc(hidden)] pub fn on_identity_nodes_gen(&mut self, before_gen: u64, after_gen: u64) {
@@ -597,7 +601,7 @@ use super::topo::FIT_MASK;
         };
         if fits { k.scan_flags[i] |= SCAN_FITS; } else { k.scan_flags[i] &= !SCAN_FITS; }
         if node.vis.screen_box() { k.prev_any_screen_box = true; }
-        if node.virtual_list() { k.virtual_list_nodes.push(i as u32); }
+        if !reuse_dirty_fits && node.virtual_list() { k.virtual_list_nodes.push(i as u32); }
     };
     if reuse_dirty_fits {
         let word_count = k.dirty_slots.words().len();
@@ -608,14 +612,7 @@ use super::topo::FIT_MASK;
                 word &= word - 1;
                 let i = (wi << 6) | bit;
                 if i < n && tree.is_alive(i) {
-                    let o = k.old[i];
-                    let node = tree.node(i);
-                    let fits = match k.prev.get(o as usize).filter(|r| o != NONE && r.epoch == node.epoch) {
-                        Some(r) => r.fits(),
-                        None => static_ok(node),
-                    };
-                    if fits { k.scan_flags[i] |= SCAN_FITS; } else { k.scan_flags[i] &= !SCAN_FITS; }
-                    if node.vis.screen_box() { k.prev_any_screen_box = true; }
+                    update_node(k, i);
                 }
             }
         }
@@ -639,6 +636,8 @@ use super::topo::FIT_MASK;
         k.virtual_list_nodes.clear();
         k.prev_any_screen_box = false;
         for i in crate::runtime::paint::helpers::iter_all_slots(tree) { update_node(k, i); }
+        // Clean spans advance by slot, while keyed siblings can change their tree order.
+        k.virtual_list_nodes.sort_unstable();
     }
     k.subtree_unfit.clear();
     let mut rev = crate::runtime::paint::helpers::RevAllSlots::new(tree);
