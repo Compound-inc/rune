@@ -634,7 +634,14 @@ impl RuntimeCore {
                     m
                 };
                 st.moved();
-                if moved { st.note_source(crate::ScrollSource::Programmatic); }
+                if moved {
+                    st.note_source(crate::ScrollSource::Programmatic);
+                    if horizontal {
+                        crate::runtime::hooks::paint::snap_rigid_x(&mut self.paint, id);
+                    } else {
+                        crate::runtime::hooks::paint::snap_rigid_y(&mut self.paint, id);
+                    }
+                }
                 scroll_mutated = true;
             }
         }

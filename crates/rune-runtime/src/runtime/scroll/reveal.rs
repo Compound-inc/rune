@@ -207,9 +207,10 @@ impl RuntimeCore {
                     self.commit_virtual_scroll(app, &Tx { commit: Commit::Instant, ..Tx::default() });
                 }
             }
-        } else if let Some(Was { id, .. }) = was {
+        } else if let Some(Was { id, offset: start, .. }) = was {
             let clamped = self.scroll.scrolls.get_mut(&id).is_some_and(|st| {
                 let to = scroll_offset::clamp_axis_offset(st.offset, st.max);
+                if (to - start).abs() > 1e-6 { crate::runtime::hooks::paint::snap_rigid_y(&mut self.paint, id); }
                 let moved = (to - st.offset).abs() > 1e-6;
                 if moved {
                     st.offset = to;

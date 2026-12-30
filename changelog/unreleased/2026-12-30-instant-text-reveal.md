@@ -1,0 +1,1 @@
+- Instant jumps to a highlight and scrolling to follow the text caret now draw resting text immediately, avoiding extra frames after the jump.
