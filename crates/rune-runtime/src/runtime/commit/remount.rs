@@ -435,10 +435,9 @@ impl Measurement<'_> {
                 hydrate_remount_prefix(v, path, pinned, offset, self.app.states_ref(), self.key_diagnostics);
             }
             let shown = std::mem::take(&mut v.shown);
-            let instant_pose = v.take_instant_pose_fill();
             let budget = if full_virtual_window || v.fill_mode() == crate::el::VirtualFill::Eager {
                 crate::el::virtual_list::SelectBudget::None
-            } else if instant_pose && v.fits_instant_pose_overscan(offset, pinned) {
+            } else if v.instant_pose_fill && v.fits_instant_pose_overscan(offset, pinned) {
                 crate::el::virtual_list::SelectBudget::InstantPose(&shown)
             } else if pinned {
                 if v.has_deferred_overscan_fill() {
@@ -450,6 +449,7 @@ impl Measurement<'_> {
                 crate::el::virtual_list::SelectBudget::Scroll(&shown)
             };
             v.select_with(offset, pinned, budget, true);
+            v.set_instant_pose_fill(false);
             let v = if v.grid_cols > 1 && v.grid_col_window_ok {
                 self.select_remount_grid_cols(path, old_list_idx, scroll_idx);
                 self.virtuals.get_mut(path).expect("virtual list")

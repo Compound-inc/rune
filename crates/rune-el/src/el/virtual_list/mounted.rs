@@ -575,10 +575,8 @@ impl VirtualList {
         shown: &HashSet<RowKey>,
         budget: f64,
     ) -> (usize, usize) {
-        // The viewport's own rows always mount; above and below overscan share one `budget`,
-        // expanding the leading scroll direction first. Checking `spent >= budget` before adding
-        // `step` (and `spent + step > budget` once one row is mounted) guarantees >= 1 unmounted
-        // row overall whenever `budget > 0.0` while keeping combined overscan within `budget`.
+        // Both sides share one overscan budget. The first new row may exceed it so a tall
+        // row cannot stall progress. The viewport's own rows always mount.
         let first = self.extents.first_ending_after_with_pad(pad, offset).max(start);
         let last = self.extents.first_starting_at_or_after_with_pad(pad, offset + vp).max(first);
         let (mut spent, mut mounted_new) = (0.0_f64, false);
@@ -593,6 +591,11 @@ impl VirtualList {
             true
         };
         let (mut from, mut to) = (first, last.min(end));
+        // A jump can shift either way once the target inside its row has been measured.
+        if self.instant_pose_fill && self.last_scroll_vel == 0.0 {
+            if from > start && take(from - 1) { from -= 1; }
+            if to < end && take(to) { to += 1; }
+        }
         let order = if self.last_scroll_vel > 0.0 { [true, false] } else { [false, true] };
         for below in order {
             if below {

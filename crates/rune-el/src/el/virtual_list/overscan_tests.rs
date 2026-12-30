@@ -968,6 +968,10 @@ fn select_budgeted_shares_budget_across_sides_and_guarantees_progress() {
     let jump = 7_200.0;
     v.select_with(jump, false, SelectBudget::Scroll(&empty), true);
     assert_eq!(v.range, 115..130);
+    v.set_instant_pose_fill(true);
+    v.select_with(jump, false, SelectBudget::Scroll(&empty), true);
+    assert_eq!(v.range, 116..131, "instant jumps guard both edges within the same five-row budget");
+    v.set_instant_pose_fill(false);
     v.last_scroll_vel = 200.0;
     v.select_with(jump, false, SelectBudget::Scroll(&empty), true);
     assert_eq!(v.range, 120..135);

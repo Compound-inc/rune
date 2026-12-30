@@ -1,0 +1,1 @@
+- **Virtual rows.** Instant jumps to a child inside an unmounted row now reserve space on both sides of the viewport within the existing overscan budget. This avoids a second remount when measuring the child shifts the target slightly.
