@@ -890,7 +890,7 @@ fn keyboard_shift_policy_in_retained_region_restores_auto_when_removed() {
             let pa = s.a.view("panel-a", |s: &S, cx: &mut Cx<S>| {
                 let body = if s.a_memo {
                     let p = s.a_p.unwrap();
-                    memo("ret-a-ks", p, || { s.a_builds.set(s.a_builds.get() + 1); cx.keyboard_shift(p); text("a-m").key("a-lbl") })
+                    memo("ret-a-ks", p, || { s.a_builds.set(s.a_builds.get() + 1); cx.keyboard_shift(p); text("a-m") })
                 } else {
                     if let Some(p) = s.a_p { cx.keyboard_shift(p); }
                     text(format!("a-p{}", s.phase)).key("a-lbl")
@@ -923,10 +923,17 @@ fn keyboard_shift_policy_in_retained_region_restores_auto_when_removed() {
     assert_eq!(rt.state.views.get(), 2);
 
     // Memo inside region_a replays across both retained splice and full rebuild, and restores Auto on removal.
-    rt.update(|s, _| { s.a_p = Some(K::Disabled); s.a_memo = true; });
+    rt.update(|s, tx| {
+        s.a_p = Some(K::Disabled);
+        s.a_memo = true;
+        // The previous label's exit would force the next splice to rebuild the root.
+        tx.instant();
+    });
     rt.frame(1.0 / 60.0);
     assert_eq!((rt.state.views.get(), rt.state.a_builds.get(), rt.core().commit.defaults.keyboard_shift), (3, 1, K::Disabled));
+    let splices = rt.retained_stats().splices;
     splice(&mut rt, true, |_| {});
+    assert_eq!(rt.retained_stats().splices, splices + 1);
     assert_eq!((rt.state.views.get(), rt.state.a_builds.get(), rt.core().commit.defaults.keyboard_shift), (3, 1, K::Disabled));
     rt.update(|_, _| {});
     rt.frame(1.0 / 60.0);

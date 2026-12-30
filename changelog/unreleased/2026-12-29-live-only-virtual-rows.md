@@ -1,0 +1,1 @@
+- **Virtual rows.** Debug checks for `Tx::live_only` keep the mounted rows when loading more keys after a viewport resize. This avoids spurious warnings about added overscan rows while still reporting changes to mounted rows off screen.

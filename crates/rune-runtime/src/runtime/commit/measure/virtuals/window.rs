@@ -570,7 +570,11 @@ impl Measurement<'_> {
             Some(snap) => cold::grid_col_needs(v, snap, &grid_x_pre, col_sx_changed),
             None => (false, 0.0, false),
         };
-        let held_window = self.hold_windows && !restored && same && !sole_changed && !overscan_changed && !keep_changed && !fill_changed && !sticky_changed && !grid_cols_changed && !col_geom_changed && !grid_needs_col && !heights_changed && !estimates_changed && self.pass.spreads_rows() && !force_all && !v.needs_window(offset, pinned);
+        // Extending a verified key prefix leaves the mounted rows unchanged.
+        let held_window = self.hold_windows && !restored && (same || had_prefix_extended)
+            && !sole_changed && !overscan_changed && !keep_changed && !fill_changed && !sticky_changed
+            && !grid_cols_changed && !col_geom_changed && !grid_needs_col && !heights_changed && !estimates_changed
+            && self.pass.spreads_rows() && !force_all && !v.needs_window(offset, pinned);
         if held_window {
             v.hold(offset, pinned);
         } else {

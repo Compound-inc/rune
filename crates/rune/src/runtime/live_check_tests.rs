@@ -125,6 +125,11 @@ fn dragging_a_text_selection_across_hover_rows_blames_no_hover_handler() {
     let code = |rt: &Runtime<Rows>, row: &str| rt.tree.iter_nodes()
         .find(|n| n.key.as_deref() == Some("code") && n.parent().is_some_and(|p| rt.tree.node(p).key.as_deref() == Some(row)))
         .unwrap().path.clone();
+    // Pressing inside the previous selection would arm a copy drag.
+    assert!(rt.selected_text().is_some());
+    rt.update(|_, tx| tx.clear_text_selection());
+    rt.frame(0.0);
+    assert!(rt.selected_text().is_none());
     rt.pointer_move(60.0, row_y(0));
     rt.pointer_down(60.0, row_y(0));
     for _ in 0..30 { rt.frame(1.0 / 60.0); }
@@ -245,20 +250,21 @@ fn a_selection_handler_after_a_checked_event_is_not_blamed_on_it() {
 
 /// 2,000 index-built rows whose cells call `Tx::live_only` on hover. Rows from `stale_from` on
 /// show `s.hovers`, which the handler counts: state a live-only handler mustn't change.
-struct Long { hovers: u32, stale_from: usize }
+struct Long { hovers: u32, stale_from: usize, overscan: Option<f32> }
 
-fn long_app(stale_from: usize) -> Runtime<Long> {
-    fn view(_: &Long, _: &mut Cx<Long>) -> El {
+fn long_app(stale_from: usize, overscan: Option<f32>) -> Runtime<Long> {
+    fn view(s: &Long, _: &mut Cx<Long>) -> El {
         let list = col().key("rows").w_full().growth(crate::GrowthSpec::default())
             .virtual_rows(2000, ROW_H, |_: &Long, i| format!("r{i}").into(), |s: &Long, i| {
                 let label = if i >= s.stale_from { format!("{i}: {}", s.hovers) } else { i.to_string() };
                 col().w_full().h(ROW_H).child(text(label).key("cell").w_full().h(ROW_H)
                     .on_hover_change(|s: &mut Long, _, tx| { if s.stale_from < 2000 { s.hovers += 1; } tx.live_only(); }))
             });
+        let list = if let Some(overscan) = s.overscan { list.virtual_overscan(overscan, 0.25) } else { list };
         col().w_full().h_full()
             .child(col().key("scroll").w_full().grow(1.0).min_h(0.0).scroll(ScrollSpec { stick_bottom: false }).child(list))
     }
-    let mut rt = Runtime::new(Long { hovers: 0, stale_from }, view, (400.0, 300.0), Env::new(true, 2.0));
+    let mut rt = Runtime::new(Long { hovers: 0, stale_from, overscan }, view, (400.0, 300.0), Env::new(true, 2.0));
     rt.frame(0.0);
     for _ in 0..60 { rt.frame(1.0 / 60.0); }
     rt
@@ -269,16 +275,18 @@ fn long_app(stale_from: usize) -> Runtime<Long> {
 /// rows it would add below the viewport.
 #[test]
 fn a_grown_viewport_does_not_make_the_overscan_a_view_change() {
-    let mut rt = long_app(usize::MAX);
+    let mut rt = long_app(usize::MAX, None);
     // Each hover lands on another row.
     for (row, h) in [310.0, 330.0, 360.0, 400.0].into_iter().enumerate() {
         let checks = rt.frame.live_checks();
         rt.set_viewport((400.0, h), 2.0);
         for _ in 0..10 { rt.frame(1.0 / 60.0); }
         rt.frame(0.3);
+        let mounted = rt.core().commit.virtuals.values().next().unwrap().range.clone();
         rt.pointer_move(200.0, (row as f32 + 0.5) * ROW_H);
         for _ in 0..3 { rt.frame(1.0 / 60.0); }
         assert!(rt.frame.live_checks() > checks, "viewport {h}: the hover was checked");
+        assert_eq!(rt.core().commit.virtuals.values().next().unwrap().range, mounted, "viewport {h}");
     }
     assert!(rt.frame.live_only_warnings().is_empty(), "{:#?}", rt.frame.live_only_warnings());
 }
@@ -287,10 +295,13 @@ fn a_grown_viewport_does_not_make_the_overscan_a_view_change() {
 /// live-only handler that changes it is still named after the viewport grows.
 #[test]
 fn a_stale_row_mounted_below_the_viewport_still_warns_after_the_viewport_grows() {
-    let mut rt = long_app(30);
+    let mut rt = long_app(30, Some(1.5));
     rt.set_viewport((400.0, 360.0), 2.0);
     for _ in 0..10 { rt.frame(1.0 / 60.0); }
     rt.frame(0.3);
+    let list = rt.core().commit.virtuals.values().next().unwrap();
+    assert!(list.is_mounted(30));
+    assert!(list.visible_range(0.0, false).end <= 30);
     rt.pointer_move(200.0, 45.0);
     for _ in 0..3 { rt.frame(1.0 / 60.0); }
     assert_eq!(rt.frame.live_only_warnings().len(), 1, "{:#?}", rt.frame.live_only_warnings());
