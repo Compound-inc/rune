@@ -424,6 +424,9 @@ impl TextSystem {
     pub fn begin_text(&mut self, _node: u64, _moving: bool) -> Effects<PathEffect> { Effects::none() }
     #[doc(hidden)]
     #[inline]
+    pub fn has_outline_text(&self) -> bool { false }
+    #[doc(hidden)]
+    #[inline]
     pub fn is_landing_text(&self, _node: u64) -> bool { false }
     pub fn set_emit(&mut self, emit: Emit) { self.emit = emit; }
     pub fn emit(&self) -> Emit { self.emit }

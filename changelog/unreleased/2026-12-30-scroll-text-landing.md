@@ -1,0 +1,1 @@
+- Windfoil text returns to its resting atlas masks when a wheel scroll ends exactly on a device pixel, even after a single wheel event.

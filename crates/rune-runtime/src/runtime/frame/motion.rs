@@ -536,7 +536,10 @@ impl RuntimeCore {
             .record_rewind_tree(self.clock, self.viewport, &self.tree, &self.paint);
         let mut other_anim = animating || reveals;
         animating |= source(self.motion.loops_active(), AnimSource::LOOP);
-        let scale_settling = source(self.paint.scale_settling(), AnimSource::SCALE_SETTLE);
+        let scale_settling = source(
+            self.paint.scale_settling() || (!scroll_anim && self.spatial_text_needs_landing()),
+            AnimSource::SCALE_SETTLE,
+        );
         let videos_active = source(self.paint.videos_active(), AnimSource::VIDEO);
         animating |= scale_settling | videos_active;
         other_anim |= scale_settling | videos_active;
@@ -612,6 +615,18 @@ impl RuntimeCore {
             self.motion.set_anim_sources(sources);
         }
         animating
+    }
+
+    // Spatial scroll keeps outlines through integer crossings. A direct wheel delta ending
+    // on the pixel grid has no residual easing to wake the frame that returns text to masks.
+    fn spatial_text_needs_landing(&self) -> bool {
+        let frame_id = self.frame.last_outer_frame_id();
+        frame_id != 0
+            && self.scroll.scroll_motion_frame == frame_id
+            && self.text.has_outline_text()
+            && self.pointer.touch_scroll().is_none()
+            && !self.scroll.wheel_active_phased(self.now_clock())
+            && self.paint.spatial.entries.iter().any(|e| e.outline_glide && e.is_scroll())
     }
 
     /// Schedules one immediate recovery wake when a non-snapshot frame drops glyphs or icons from

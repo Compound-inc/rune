@@ -287,6 +287,13 @@ impl TextSystem {
         self.raster.begin_text(&self.atlas, self.smoothing, node, moving)
     }
 
+    /// Whether the current frame has any moving or landing outline text.
+    #[doc(hidden)]
+    #[inline]
+    pub fn has_outline_text(&self) -> bool {
+        !self.raster.paths.is_empty()
+    }
+
     /// Whether text `node` is on its one-frame `RasterPath::Landing` transition this frame.
     #[doc(hidden)]
     #[inline]
