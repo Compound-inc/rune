@@ -218,7 +218,7 @@ fn project_with(
     motion: &tracks::MotionState,
     mode: TreeGrowthMode<'_>,
 ) -> EnclosingGrowthProjection {
-    if motion.stacks.is_empty() || !nodes.is_alive(list_idx) || !nodes.is_alive(scroll_idx) {
+    if !motion.has_growth_stacks() || !nodes.is_alive(list_idx) || !nodes.is_alive(scroll_idx) {
         return EnclosingGrowthProjection::default();
     }
     match nodes {
@@ -555,7 +555,7 @@ fn stack_logical_top(
     {
         return None;
     }
-    let motion = input.motion.filter(|m| !m.stacks.is_empty())?;
+    let motion = input.motion.filter(|m| m.has_growth_stacks())?;
     let tx_snaps = input.tx.commit.snaps();
     let explicit_instant = tx_snaps && input.tx.commit != Commit::Unprompted;
     let cut = tx_snaps || input.tx.unprompted;

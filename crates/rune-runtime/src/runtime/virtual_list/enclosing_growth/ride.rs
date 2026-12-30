@@ -318,7 +318,7 @@ pub(super) fn project_applied_tree(
     motion: &tracks::MotionState,
 ) -> super::EnclosingGrowthProjection {
     let len = tree.live_len();
-    if motion.stacks.is_empty()
+    if !motion.has_growth_stacks()
         || list_idx == scroll_idx
         || !tree.is_alive(list_idx)
         || !tree.is_alive(scroll_idx)

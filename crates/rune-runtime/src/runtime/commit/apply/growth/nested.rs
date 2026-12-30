@@ -132,7 +132,7 @@ where
     E: Fn(&Node) -> bool + Copy,
     D: Fn(usize, &Stack) -> f64 + Copy,
 {
-    if motion.stacks.is_empty() || root_idx >= nodes.len() {
+    if !motion.has_growth_stacks() || root_idx >= nodes.len() {
         return (0.0, false, false);
     }
     let live_end = present_limit.min(nodes.len());
@@ -302,7 +302,7 @@ where
     E: Fn(&Node) -> bool + Copy,
     D: Fn(usize, &Stack) -> f64 + Copy,
 {
-    if motion.stacks.is_empty() || !tree.is_alive(root_idx) {
+    if !motion.has_growth_stacks() || !tree.is_alive(root_idx) {
         return (0.0, false, false);
     }
     let cap = tree.slot_cap();
@@ -355,7 +355,7 @@ where
     motion: &tracks::MotionState,
     is_exiting: impl Fn(NodeId) -> bool + Copy,
 ) -> Vec<bool> {
-    if growth_indices.is_empty() || motion.stacks.is_empty() {
+    if growth_indices.is_empty() || !motion.has_growth_stacks() {
         return Vec::new();
     }
     let mut ancestors: Vec<usize> = Vec::new();

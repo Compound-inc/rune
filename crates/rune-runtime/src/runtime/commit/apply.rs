@@ -224,7 +224,7 @@ impl RuntimeCore {
         let (mut live_by_id, mut exit_parents) = (std::mem::take(&mut scratch.live_by_id), std::mem::take(&mut scratch.exit_parents));
         debug_assert!(live_by_id.is_empty() && exit_parents.is_empty());
         // Growth stacks: rows of a stack that existed before grow; a new stack mounts settled.
-        if !summary.growth.is_empty() {
+        if !summary.growth.is_empty() && tracks::growth::used() {
             self.apply_growth_stacks(
                 &summary.growth, &taffy, &old_scratch, &undo, tx, &mut scratch, &held, &drew_nothing,
                 first, concealing, instant, cut, now, scale, &mut live_by_id, &mut exit_parents,

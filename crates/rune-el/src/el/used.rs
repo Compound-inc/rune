@@ -12,6 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Set by editable-field constructors and edit/IME `El` builders.
 #[cfg(feature = "text-edit")]
 #[doc(hidden)] pub static USED_EDIT: AtomicBool = AtomicBool::new(false);
+/// Set by `El::growth`. Fixed grids and horizontal lists do not need growth stacks.
+static USED_GROWTH: AtomicBool = AtomicBool::new(false);
 /// Set by `grid()` and `GridRow` builders.
 #[doc(hidden)] pub static USED_GRID: AtomicBool = AtomicBool::new(false);
 /// Set by `icon()`, `El::help` with icon, and inline/pill icon builders.
@@ -78,6 +80,16 @@ static USED_RETAINED_REGION: AtomicBool = AtomicBool::new(false);
         USED_EDIT.store(true, Ordering::Relaxed);
         rune_core::render_used::mark_layer_isolation();
     }
+}
+
+#[inline(always)]
+pub(super) fn mark_growth() {
+    USED_GROWTH.store(true, Ordering::Release);
+}
+
+#[inline(always)]
+#[doc(hidden)] pub fn growth_used() -> bool {
+    USED_GROWTH.load(Ordering::Acquire)
 }
 
 /// Marks the terminal grid subsystem used.

@@ -12,7 +12,18 @@ pub fn step_growth_cold_calls() -> u64 {
     STEP_GROWTH_COLD_CALLS.with(std::cell::Cell::get)
 }
 
+// A hot-reloaded view can construct its first growth stack in another library.
+#[inline(always)]
+pub(crate) fn used() -> bool {
+    cfg!(feature = "hot") || crate::el::used::growth_used()
+}
+
 impl MotionState {
+    #[inline(always)]
+    pub(crate) fn has_growth_stacks(&self) -> bool {
+        !self.stacks.is_empty() && used()
+    }
+
     /// Marks growth stacks as needing at least one `step_growth_cold` pass and invalidates all
     /// cached settled-prefix cursors so any external track/stack mutation is re-checked.
     #[inline]
@@ -108,7 +119,7 @@ impl MotionState {
 impl RuntimeCore {
     #[inline]
     #[doc(hidden)] pub fn step_growth(&mut self, dt: f32) -> bool {
-        if !self.motion.growth_active || self.motion.stacks.is_empty() {
+        if !self.motion.growth_active || !self.motion.has_growth_stacks() {
             return false;
         }
         self.step_growth_cold(dt)

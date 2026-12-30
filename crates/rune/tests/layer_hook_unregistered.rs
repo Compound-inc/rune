@@ -344,6 +344,16 @@ const REGISTER_CASES: &[(&str, fn())] = &[
     ("virtual_rows", || {
         let _ = col().virtual_rows(1, 24.0, |_: &(), _| "r0".into(), |_: &(), _| el());
     }),
+    ("virtual_grid_and_columns", || {
+        let _ = col().virtual_grid(1, (32.0, 24.0), |_: &(), _| "tile".into(), |_, _| el());
+        let _ = row().virtual_cols(1, 32.0, |_: &(), _| "col".into(), |_, _| el());
+        assert!(!rune_el::el::used::growth_used());
+    }),
+    ("growth", || {
+        assert!(!rune_el::el::used::growth_used());
+        let _ = col().growth(rune::GrowthSpec::default());
+        assert!(rune_el::el::used::growth_used());
+    }),
     ("popup_menu", || {
         let mut tx = Tx::default();
         tx.popup_menu(PopupMenu::new(), "trigger", |_: &mut (), _, _| {});

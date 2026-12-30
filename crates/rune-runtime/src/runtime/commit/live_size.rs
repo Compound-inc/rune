@@ -464,7 +464,7 @@ impl RuntimeCore {
         if has_virtual_lists || has_virtual_items {
             needs_virtual_commit |= self.sync_virtual_windows(app, &taffy, sizing, has_virtual_lists);
         }
-        if !self.motion.stacks.is_empty() {
+        if self.motion.has_growth_stacks() {
             self.sync_growth_stacks(&taffy, &mut scratch);
         }
 

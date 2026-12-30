@@ -248,7 +248,7 @@ impl RuntimeCore {
         self.paint.growth_dirty_overflow = false;
         self.paint.clear_row_lifts();
         self.motion.has_active_growth = false;
-        if self.motion.stacks.is_empty()
+        if !self.motion.has_growth_stacks()
             && self.scroll.fold_sections.is_empty()
             && self.motion.fold_headers.is_empty()
             && self.motion.ride_dy.is_empty()
@@ -261,7 +261,7 @@ impl RuntimeCore {
     #[inline(never)]
     fn place_growth_rows_cold(&mut self) {
         let n_nodes = self.tree.slot_cap();
-        if self.motion.stacks.is_empty() {
+        if !self.motion.has_growth_stacks() {
             self.prune_empty_stacks_cold(n_nodes);
             return;
         }

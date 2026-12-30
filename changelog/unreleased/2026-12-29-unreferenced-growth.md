@@ -1,0 +1,1 @@
+- **Growth stacks (`rune-el`, `rune-runtime`)** let link-time optimization omit animated row reconciliation and nested growth projections when the app never builds an `El::growth` stack. Hot-reloaded views retain the full path.
