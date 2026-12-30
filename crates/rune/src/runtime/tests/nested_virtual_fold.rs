@@ -282,6 +282,42 @@ fn bottom_pinned_nested_virtual_fold_open_and_close_preserve_sibling_across_oute
 }
 
 #[test]
+fn invalidating_a_bottom_pinned_nested_fold_keeps_its_window_bounded() {
+    let view = |_: &bool, _: &mut Cx<bool>| {
+        let steps = col().key("steps").w_full().growth(GrowthSpec::default())
+            .virtual_overscan(0.0, 0.0)
+            .virtual_rows(122, 100.0,
+                |_: &bool, i| format!("item-{i}").into(),
+                |open: &bool, i| match i {
+                    120 => el().w_full().h(if *open { 1428.0 } else { 28.0 }).fold_glide(FOLD_SPRING),
+                    _ => el().w_full().h(100.0),
+                },
+            );
+        let group = col().key("group").w_full().fold_glide(FOLD_SPRING).child(steps);
+        let outer = col().key("outer").w_full().growth(GrowthSpec::default()).virtualize(100.0)
+            .children([group, el().key("footer").w_full().h(60.0)]);
+        col().key("scroll").size(400.0, 600.0).scroll(ScrollSpec { stick_bottom: true }).child(outer)
+    };
+    let mut rt = Runtime::new(false, view, (400.0, 600.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    for _ in 0..18 { rt.frame(DT); }
+    for open in [true, false] {
+        rt.update(|s, _| *s = open);
+        for f in 0..80 {
+            rt.invalidate();
+            rt.frame(DT);
+            let steps = &rt.commit.virtuals["scroll/outer/group/steps"];
+            let offset = rt.scroll.scrolls[&rt.node("scroll").unwrap().id].offset;
+            let first = ((offset / 100.0).floor() as usize).min(120);
+            assert!(!steps.passed() && steps.range.contains(&first) && steps.range.contains(&121),
+                "open={open} frame={f}: window {:?} lost visible rows {first}..122", steps.range);
+            assert_ne!(steps.range.start, 0, "open={open} frame={f}: forced a full rebuild");
+            assert!((rect_of(&rt, "item-121")[1] - 440.0).abs() < 0.5);
+        }
+    }
+}
+
+#[test]
 fn pinned_fixed_height_outer_fold_still_glides_inner_virtual_fold() {
     const KEYS: [&str; 4] = ["s92", "s93", "s94", "s95"];
 

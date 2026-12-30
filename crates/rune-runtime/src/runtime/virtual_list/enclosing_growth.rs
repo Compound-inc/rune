@@ -422,12 +422,13 @@ fn projected_window(
     list: Option<&Node>, motion: Option<&tracks::MotionState>,
 ) -> (f64, bool) {
     // A closing fold can still fill the viewport after its target list has shrunk
-    // above it. The pinned window follows that list's tail, as it will after apply.
+    // above it. Keep its visible tail, including when a sibling is also moving.
     if held && v.nested && offset >= v.extent()
         && let (Some(n), Some(m)) = (list, motion)
-        && m.stack_extent_node(n).is_some_and(|h| offset < h)
+        && let Some(h) = m.stack_extent_node(n)
+        && offset < h
     {
-        return (v.camera_max_offset(), false);
+        return ((v.extent() - (h - offset)).max(0.0), false);
     }
     (offset, false)
 }
@@ -732,7 +733,9 @@ fn stack_logical_top(
         }
     });
 
-    if !unsettled && !(input.held && input.v.nested && list_own_d > 0.5) {
+    // The parent can be settled while its nested list is still revealing rows.
+    let nested_growth = input.held && input.v.nested && list_own_d > 0.5;
+    if !unsettled && !nested_growth {
         return None;
     }
     let eff_top = if let Some(base) = brand_new_base_top {
