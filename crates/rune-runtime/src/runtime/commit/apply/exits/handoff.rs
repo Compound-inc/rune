@@ -143,6 +143,7 @@ fn clear_node_seen(n: &mut Node) {
     tx: &Tx,
     next_live: Option<&[usize]>,
 ) {
+    if !cfg!(feature = "hot") && !crate::el::used::live_binding_used() { return; }
     // A node reused from the last commit keeps its bindings' latches, which a commit that
     // lands drops as a rebuilt node's are (below).
     if tx.commit.lands() {

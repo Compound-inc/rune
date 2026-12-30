@@ -426,6 +426,7 @@ impl RuntimeCore {
     #[cold]
     #[inline(never)]
     #[doc(hidden)] pub fn report_visible_rows_impl(&mut self) -> bool {
+        if !cfg!(feature = "hot") && !crate::el::used::visible_rows_used() { return false; }
         let quiet = !self.layout_feedback_open() && !self.scrolling();
         let (reports, uncovered_eager) = self.take_visible_row_reports(quiet);
         let queued = !reports.is_empty();
@@ -469,6 +470,7 @@ impl RuntimeCore {
             layout_read::PASSES.saturating_sub(usize::from(self.frame.visible_rows_followups));
         if remaining == 0 { return; }
         if self.scrolling() { self.commit.step_feedback(layout_read::FeedbackEvent::Reopened); }
+        if !cfg!(feature = "hot") && !crate::el::used::visible_rows_used() { return; }
         let mut scratch_tx = Tx::default();
         for _ in 0..remaining {
             let (reports, _) = self.take_visible_row_reports(false);

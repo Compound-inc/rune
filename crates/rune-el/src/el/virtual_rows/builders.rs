@@ -4,7 +4,7 @@ use std::borrow::Cow;
 use std::rc::Rc;
 
 use crate::El;
-use crate::el::ElFlags;
+use crate::el::{ElFlags, VisibleRowsDetailHandler, VisibleRowsHandler};
 use crate::states::downcast;
 
 use super::{RowHeights, RowLabels, RowSetPos, RowSource};
@@ -599,13 +599,10 @@ impl El {
     /// view run and frame).
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn on_visible_rows<S: 'static>(
-        mut self,
+        self,
         f: impl Fn(&mut S, std::ops::Range<usize>) -> bool + 'static,
     ) -> Self {
-        self.handlers.on_visible_rows = Some(Rc::new(move |s, r| f(downcast::<S>(s), r)));
-        #[cfg(debug_assertions)]
-        { self.handlers.sites.visible_rows = Some(std::panic::Location::caller()); }
-        self
+        self.on_visible_rows_handler(VisibleRowsHandler(Rc::new(move |s, r| f(downcast::<S>(s), r))))
     }
 
     /// On a virtual list ([`El::virtualize`], [`El::virtual_rows`], [`El::virtual_cols`], or
@@ -619,13 +616,10 @@ impl El {
     /// the view reads, or `false` when it only updated bookkeeping (such as marking rows seen).
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn on_fully_visible_rows<S: 'static>(
-        mut self,
+        self,
         f: impl Fn(&mut S, std::ops::Range<usize>) -> bool + 'static,
     ) -> Self {
-        self.handlers.on_fully_visible_rows = Some(Rc::new(move |s, r| f(downcast::<S>(s), r)));
-        #[cfg(debug_assertions)]
-        { self.handlers.sites.fully_visible_rows = Some(std::panic::Location::caller()); }
-        self
+        self.on_fully_visible_rows_handler(VisibleRowsHandler(Rc::new(move |s, r| f(downcast::<S>(s), r))))
     }
 
     /// On a virtual list ([`El::virtualize`], [`El::virtual_rows`], [`El::virtual_cols`], or
@@ -638,13 +632,10 @@ impl El {
     /// bookkeeping only.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn on_visible_rows_detail<S: 'static>(
-        mut self,
+        self,
         f: impl Fn(&mut S, crate::el::VisibleRows) -> bool + 'static,
     ) -> Self {
-        self.handlers.on_visible_rows_detail = Some(Rc::new(move |s, r| f(downcast::<S>(s), r)));
-        #[cfg(debug_assertions)]
-        { self.handlers.sites.visible_rows_detail = Some(std::panic::Location::caller()); }
-        self
+        self.on_visible_rows_detail_handler(VisibleRowsDetailHandler(Rc::new(move |s, r| f(downcast::<S>(s), r))))
     }
 
     /// Sets leading (`start`) and trailing (`end`) viewport occlusion insets in points along a

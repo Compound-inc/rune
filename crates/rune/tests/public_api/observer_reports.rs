@@ -344,3 +344,95 @@ fn on_layout_any_exact_reports_sub_half_point_width_changes_with_fixed_height() 
     assert_eq!(exact.borrow().len(), 3);
     assert_eq!(exact.borrow()[2], [0.0, 80.0, 100.0, 80.0]);
 }
+
+#[test]
+fn observers_snap_and_live_properties_can_first_appear_after_a_plain_frame() {
+    use rune::{
+        BoolHandler, Cx, El, GrowthSpec, LayoutHandler, Live, ScrollSnapAlign, ScrollSnapType, ScrollSpec,
+        VisibleRowsHandler,
+    };
+    use std::borrow::Cow;
+    use std::ops::Range;
+
+    struct State {
+        enabled: bool,
+        offset: Live<[f32; 2]>,
+        drawn_x: Option<f32>,
+        visible: bool,
+        snapped: Option<String>,
+        rows: Option<Range<usize>>,
+    }
+
+    fn view(state: &State, _: &mut Cx<State>) -> El {
+        let root = col().size(240.0, 180.0);
+        if !state.enabled { return root; }
+        let card = el().key("card").size(40.0, 40.0)
+            .live_offset(&state.offset)
+            .chain_on_drawn_layout_handler(LayoutHandler::new(|s: &mut State, r, tx| {
+                s.drawn_x = Some(r[0]);
+                tx.live_only();
+            }))
+            .on_visible_handler(BoolHandler::new(|s: &mut State, on, tx| {
+                s.visible = on;
+                tx.live_only();
+            }));
+        let snap = col().size(240.0, 60.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .scroll_snap_type(ScrollSnapType::y_mandatory())
+            .on_scroll_snap_if(|s: &mut State, key| {
+                s.snapped = key.map(str::to_owned);
+                false
+            })
+            .child(col().w_full()
+                .child(el().key("first").size(240.0, 60.0).scroll_snap_align(ScrollSnapAlign::Start))
+                .child(el().key("next").size(240.0, 60.0).scroll_snap_align(ScrollSnapAlign::Start)));
+        let rows = col().key("rows").w_full().growth(GrowthSpec::default()).virtual_rows(
+            32, 20.0,
+            |_: &State, i| Cow::Owned(format!("row-{i}")),
+            |_: &State, _| el().size(240.0, 20.0),
+        ).on_visible_rows_handler(VisibleRowsHandler::new(|s: &mut State, range| {
+            s.rows = Some(range);
+            false
+        }));
+        root.child(card).child(snap).child(
+            col().size(240.0, 80.0).scroll(ScrollSpec { stick_bottom: false }).child(rows)
+        )
+    }
+
+    let state = State {
+        enabled: false, offset: Live::new([0.0, 0.0]), drawn_x: None, visible: false, snapped: None, rows: None,
+    };
+    let mut rt = Runtime::new(state, view, (240.0, 180.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert!(rt.state.drawn_x.is_none() && rt.state.rows.is_none() && rt.state.snapped.is_none());
+    rt.update(|s, tx| {
+        s.enabled = true;
+        tx.settle();
+    });
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
+    assert_eq!(rt.state.drawn_x, Some(0.0));
+    assert!(rt.state.visible);
+    assert_eq!(rt.state.snapped.as_deref(), Some("first"));
+    assert_eq!(rt.state.rows, Some(0..4));
+    rt.state.offset.set([12.0, 0.0]);
+    rt.frame(0.0);
+    rt.frame(0.0);
+    assert_eq!(rt.state.drawn_x, Some(12.0));
+}
+
+#[test]
+fn snap_observer_reports_none_without_an_active_snap_type() {
+    let mut rt = Runtime::new(
+        Vec::<Option<String>>::new(),
+        |_, _| col().size(100.0, 50.0)
+            .scroll(rune::ScrollSpec { stick_bottom: false })
+            .on_scroll_snap_if(|s: &mut Vec<Option<String>>, key| {
+                s.push(key.map(str::to_owned));
+                false
+            })
+            .child(el().size(100.0, 150.0)),
+        (100.0, 50.0), Env::new(true, 1.0),
+    );
+    for _ in 0..4 { rt.frame(1.0 / 60.0); }
+    assert_eq!(rt.state, [None]);
+}

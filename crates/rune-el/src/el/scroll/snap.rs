@@ -5,7 +5,7 @@
 use std::rc::Rc;
 
 use super::super::layout::el_setter_pairs;
-use super::super::{El, downcast};
+use super::super::{El, ScrollSnapHandler, downcast};
 
 /// Axis along which a scroll-snap container locks onto snap points (CSS `scroll-snap-type`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -262,6 +262,7 @@ impl El {
         /// scrolling), programmatic scrolls (`Tx::scroll_to*`, `Tx::scroll_page`), and post-layout /
         /// resize re-snapping across mounted descendants (stopping at nested scroll viewports).
         [fn(e)] scroll_snap_type / set_scroll_snap_type(snap: ScrollSnapType) => {
+            crate::el::used::mark_scroll_snap();
             e.edit_scroll_snap(|s| s.snap_type = snap);
         };
         /// Sets how this element aligns inside its nearest ancestor scroll-snap viewport on both axes
@@ -359,10 +360,9 @@ impl El {
 
     /// Like [`El::on_scroll_snap`], but returning `false` skips rebuilding the view.
     pub fn on_scroll_snap_if<S: 'static>(
-        mut self,
+        self,
         f: impl Fn(&mut S, Option<&str>) -> bool + 'static,
     ) -> Self {
-        rune_core::render_used::mark_layer_isolation(); self.handlers.on_scroll_snap = Some(Rc::new(move |s, key| f(downcast::<S>(s), key)));
-        self
+        self.on_scroll_snap_handler(ScrollSnapHandler(Rc::new(move |s, key| f(downcast::<S>(s), key))))
     }
 }

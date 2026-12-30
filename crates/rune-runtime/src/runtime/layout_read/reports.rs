@@ -220,6 +220,7 @@ impl RuntimeCore {
     /// any.
     #[inline]
     #[doc(hidden)] pub fn report_drawn(&mut self) -> bool {
+        if !cfg!(feature = "hot") && !crate::el::used::drawn_layout_used() { return false; }
         if (!self.tree.has_drawn_layout() || self.node_lists().on_drawn_layout.is_empty()) && self.commit.drawn_fired_empty() { return false; }
         self.report_drawn_active()
     }

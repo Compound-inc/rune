@@ -122,15 +122,15 @@ impl El {
     el_handler_setters! {
         /// [`El::on_visible_rows`] accepting a pre-erased [`VisibleRowsHandler`] without an extra `Rc`
         /// allocation.
-        [handlers_tracked(visible_rows)] on_visible_rows_handler(handler: VisibleRowsHandler) => on_visible_rows;
+        [@visible_rows handlers_tracked(visible_rows)] on_visible_rows_handler(handler: VisibleRowsHandler) => on_visible_rows;
 
         /// [`El::on_fully_visible_rows`] accepting a pre-erased [`VisibleRowsHandler`] without an
         /// extra `Rc` allocation.
-        [handlers_tracked(fully_visible_rows)] on_fully_visible_rows_handler(handler: VisibleRowsHandler) => on_fully_visible_rows;
+        [@visible_rows handlers_tracked(fully_visible_rows)] on_fully_visible_rows_handler(handler: VisibleRowsHandler) => on_fully_visible_rows;
 
         /// [`El::on_visible_rows_detail`] accepting a pre-erased [`VisibleRowsDetailHandler`] without
         /// an extra `Rc` allocation.
-        [handlers_tracked(visible_rows_detail)] on_visible_rows_detail_handler(handler: VisibleRowsDetailHandler) => on_visible_rows_detail;
+        [@visible_rows handlers_tracked(visible_rows_detail)] on_visible_rows_detail_handler(handler: VisibleRowsDetailHandler) => on_visible_rows_detail;
 
         /// [`El::on_at_bottom`] / [`El::on_at_bottom_if`] accepting a pre-erased [`ScrollBoolHandler`]
         /// without an extra `Rc` allocation.
@@ -142,7 +142,7 @@ impl El {
 
         /// [`El::on_scroll_snap`] / [`El::on_scroll_snap_if`] accepting a pre-erased
         /// [`ScrollSnapHandler`] without an extra `Rc` allocation.
-        [@iso handlers] on_scroll_snap_handler(handler: ScrollSnapHandler) => on_scroll_snap;
+        [@scroll_snap handlers] on_scroll_snap_handler(handler: ScrollSnapHandler) => on_scroll_snap;
 
         /// [`El::on_screen_layout`] accepting a pre-erased [`LayoutHandler`] without an extra `Rc`
         /// allocation.

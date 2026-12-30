@@ -207,7 +207,9 @@ impl RuntimeCore {
         scratch.old_finder.reset();
         let mut held = std::mem::take(&mut scratch.held);
         let animated_holds = !instant && !tx.relayout && !tx.window_step;
-        let holds = if animated_holds && !self.reduced_motion && !summary.hold_landing.is_empty() {
+        let holds = if animated_holds && !self.reduced_motion && !summary.hold_landing.is_empty()
+            && (cfg!(feature = "hot") || crate::el::used::landing_hold_used())
+        {
             self.compute_landing_holds_cold(&taffy, &old_scratch, &undo, &summary, &mut held)
         } else { held.clear(); Vec::new() };
 
@@ -245,7 +247,12 @@ impl RuntimeCore {
         let assume_old_present = prev_summary_valid
             && !culled_any
             && scratch.last_apply_scene_gen == Some(self.scene.presence_gen());
-        let mut flying_idx = flying::FlyingIndex::new(&self.motion.flying);
+        let flights_enabled = cfg!(feature = "hot") || crate::el::used::flight_used();
+        let mut flying_idx = if flights_enabled {
+            flying::FlyingIndex::new(&self.motion.flying)
+        } else {
+            flying::FlyingIndex::Empty
+        };
         let old_all_present = undo.saved_valid && undo.saved_present_count == undo.saved_live_count;
         let pure_static_relayout = tx.relayout && kind == relayout::CommitKind::Relayout
             && !tracing && !first && !concealing && !any_replaced && assume_old_present && old_all_present
@@ -279,12 +286,14 @@ impl RuntimeCore {
         let mut arrivals = apply_scratch::take_cleared(&mut scratch.arrivals);
         let mut mounted = apply_scratch::take_cleared(&mut scratch.mounted);
         let mut whole_mounted = apply_scratch::take_cleared(&mut scratch.whole_mounted);
-        if !summary.mount_whole.is_empty() && !first && !concealing && !tx.commit.lands() {
+        if !summary.mount_whole.is_empty() && !first && !concealing && !tx.commit.lands()
+            && (cfg!(feature = "hot") || crate::el::used::mount_whole_used())
+        {
             self.mark_mount_whole_cold(&summary, &mut whole_mounted);
         }
         // A flight this commit would re-aim that has as good as landed lands instead and rides
         // its parent, rather than set off again on a path that doesn't.
-        let landing = if self.motion.flying.is_empty() { Vec::new() } else { self.motion.landing_flights(&self.scene, self.env.scale) };
+        let landing = if !flights_enabled || self.motion.flying.is_empty() { Vec::new() } else { self.motion.landing_flights(&self.scene, self.env.scale) };
         let mut landed = false;
         // Nodes this commit slid from where they were drawn, or under an ancestor that slid.
         let mut slid = apply_scratch::take_cleared(&mut scratch.slid);
@@ -581,7 +590,7 @@ impl RuntimeCore {
                     self.reenter_unseen_row(i, &unseen_ids);
                     if self.scene.phase(id) != Some(PresencePhase::Present) { entering_ids.insert(id); }
                 }
-                if !hidden_now && let Some((key, _)) = &self.tree.node(i).matched {
+                if flights_enabled && !hidden_now && let Some((key, _)) = &self.tree.node(i).matched {
                     arrivals.push((key.clone(), i, !was_present || was_exiting));
                 }
                 let mount_whole_now = whole_mounted.get(i).copied().unwrap_or(false);
@@ -767,6 +776,7 @@ impl RuntimeCore {
                         };
                         if frame_anim != LayoutAnim::INSTANT
                             && let Some(rare) = self.tree.node(i).cold.get().and_then(|c| c.rare.get())
+                            && (cfg!(feature = "hot") || crate::el::used::live_dimension_used())
                             && !rare.live.is_empty()
                         {
                             self.snap_live_size_anim_cold(id, &rare.live, was, scene_rect, &mut frame_anim);
@@ -885,12 +895,12 @@ impl RuntimeCore {
             }
         }
 
-        let mut flights_may_have_changed = !arrivals.is_empty() || self.motion.has_matched();
-        if flights_may_have_changed && (cfg!(feature = "hot") || crate::el::used::flight_used()) {
+        let mut flights_may_have_changed = flights_enabled && (!arrivals.is_empty() || self.motion.has_matched());
+        if flights_may_have_changed {
             self.match_elements_cold(&taffy, &old_scratch, &undo, &arrivals, tx, instant, old_fit_offset);
         }
         arrivals.clear();
-        if (cfg!(feature = "hot") || crate::el::used::flight_used()) && self.prepare_launch_text_layouts_tree(&mut taffy) {
+        if flights_enabled && self.prepare_launch_text_layouts_tree(&mut taffy) {
             self.launch_elements_cold(&taffy, &old_scratch, &undo, tx, instant, now, tracing);
             flights_may_have_changed = true;
         }

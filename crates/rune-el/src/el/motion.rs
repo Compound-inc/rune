@@ -433,7 +433,7 @@ impl El {
         /// elements added inside it on later commits (and portals opened later) play their own
         /// entrances as usual, unlike [`Self::instant_entrances`]. Ideal for route, tab, or view
         /// roots whose initial page should appear whole without silencing in-page entrances later.
-        [cold(mount_whole)] mount_whole() => true;
+        [cold(mount_whole)] mount_whole() => { crate::el::used::mark_mount_whole(); true };
         /// How this element enters and exits when mounted or removed after the first frame
         /// (default: [`Transition::opacity()`] — `SETTLE`: a 0.3 s enter and 0.24 s exit fade). Because
         /// every element has this default fade, removing an element in an animated commit
@@ -615,7 +615,7 @@ impl El {
         /// glides to its new place on this element's spring. Heights its growth rows change land
         /// with it. Motion checks take that frame's re-layout as designed. A window resize, an
         /// instant commit and Reduce Motion land as they otherwise would.
-        [vis_cold(hold_landing)] hold_landing_width() => true;
+        [vis_cold(hold_landing)] hold_landing_width() => { crate::el::used::mark_landing_hold(); true };
         /// A stable motion-lint name, independent of keys and generations. Defaults to the NodeId
         /// in MotionTrace; tooling retains its keyed path fallback. Stored without copying the name.
         /// Give simultaneous generations distinct names when comparing their motion separately.

@@ -17,6 +17,11 @@ use crate::runtime::scroll_touch::{TouchHold, TouchScroll};
 #[doc(hidden)] pub use geometry::*;
 #[doc(hidden)] pub use state::*;
 
+#[inline]
+fn scroll_snap_used() -> bool {
+    cfg!(feature = "hot") || crate::el::used::scroll_snap_used()
+}
+
 /// Chromium's proximity threshold ratio (`kProximityRatio = 1/3`), capped at `MAX_PROXIMITY`.
 const PROXIMITY_RATIO: f64 = 1.0 / 3.0;
 /// Maximum proximity capture distance in points (Chromium standard `200px`).
@@ -53,6 +58,7 @@ impl RuntimeCore {
 
     #[inline]
     #[doc(hidden)] pub fn snap_axis_active(&self, i: usize, h: bool) -> bool {
+        if !scroll_snap_used() { return false; }
         self.tree.get_node(i).is_some_and(|n| {
             n.scroll.is_some() && n.scroll_axes.has(h)
                 && n.cold.get().and_then(|c| c.scroll_snap.as_deref()).is_some_and(|s| s.snap_type.snaps(h))
@@ -135,6 +141,7 @@ impl RuntimeCore {
         preferred: Option<NodeId>,
         cross_state: Option<(f64, f64)>,
     ) -> Option<SnapHit> {
+        if !scroll_snap_used() { return None; }
         let vspec = self.snap_spec(v)?;
         if !vspec.snap_type.snaps(h) { return None; }
         let max = clamp_max(max);
@@ -525,6 +532,7 @@ impl RuntimeCore {
 
     /// Transitions any phased trackpad snap wait into `PendingSnap::Nearest` when the gesture ends.
     #[doc(hidden)] pub fn finish_phased_wheel_snaps(&mut self) {
+        if !scroll_snap_used() { return; }
         for st in self.scroll.scrolls.values_mut() {
             for a in &mut st.snap.axes {
                 if a.pending == PendingSnap::Phased { a.pending = PendingSnap::Nearest; }

@@ -4,6 +4,7 @@
 //! `runtime/layout_read.rs` and `runtime/scroll/watch.rs`.
 use std::rc::Rc;
 
+use crate::el::{BoolHandler, LayoutHandler};
 use crate::states::{StateAccess, downcast};
 use crate::{El, Tx};
 
@@ -280,48 +281,8 @@ impl El {
     }
 
     #[inline(never)]
-    fn set_on_drawn_layout_inner(
-        mut self,
-        f: crate::el::LayoutTxFn,
-        #[cfg(debug_assertions)] site: &'static std::panic::Location<'static>,
-    ) -> Self {
-        self.handlers.on_drawn_layout = Some(f);
-        #[cfg(debug_assertions)]
-        { self.handlers.sites.drawn_layout = Some(site); }
-        self
-    }
-
-    #[inline(never)]
-    fn chain_on_drawn_layout_inner(
-        mut self,
-        next: crate::el::LayoutTxFn,
-        #[cfg(debug_assertions)] site: &'static std::panic::Location<'static>,
-    ) -> Self {
-        let h = &mut *self.handlers;
-        h.on_drawn_layout = Some(match h.on_drawn_layout.take() {
-            Some(prev) => Rc::new(move |mut s, r, tx| {
-                prev(s.reborrow(), r, tx);
-                let flags = super::handlers::take_chain_flags(tx);
-                next(s, r, tx);
-                super::handlers::merge_chain_flags(tx, flags);
-            }),
-            None => next,
-        });
-        #[cfg(debug_assertions)]
-        if h.sites.drawn_layout.is_none() {
-            h.sites.drawn_layout = Some(site);
-        }
-        self
-    }
-
-    #[inline(never)]
-    fn set_on_visible_inner(mut self, f: crate::el::WindowFocusFn) -> Self {
-        self.handlers.on_visible = Some(f);
-        self
-    }
-
-    #[inline(never)]
     fn set_on_intersection_inner(mut self, spec: IntersectionSpec, handler: IntersectionFn) -> Self {
+        crate::el::used::mark_visibility();
         self.handlers.on_intersection = Some(Box::new(spec.into_observer(handler)));
         self
     }
@@ -492,11 +453,7 @@ impl El {
     /// [`Tx::live_only`] (see [`El::on_drawn_layout_tx`]).
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn on_drawn_layout<S: 'static>(self, f: impl Fn(&mut S, [f32; 4]) + 'static) -> Self {
-        self.set_on_drawn_layout_inner(
-            super::handlers::zst_cache::cached_on_drawn_layout::<S, _>(f),
-            #[cfg(debug_assertions)]
-            std::panic::Location::caller(),
-        )
+        self.on_drawn_layout_handler(LayoutHandler(super::handlers::zst_cache::cached_on_drawn_layout::<S, _>(f)))
     }
     /// [`El::on_drawn_layout`] with a [`Tx`]. A toolbar that floats over a selection by its own
     /// [`El::live_offset`] follows a camera pan with no view re-run at all: the handler sets
@@ -516,11 +473,7 @@ impl El {
     /// ```
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn on_drawn_layout_tx<S: 'static>(self, f: impl Fn(&mut S, [f32; 4], &mut Tx) + 'static) -> Self {
-        self.set_on_drawn_layout_inner(
-            super::handlers::zst_cache::cached_drawn_layout_tx::<S, _>(f),
-            #[cfg(debug_assertions)]
-            std::panic::Location::caller(),
-        )
+        self.on_drawn_layout_handler(LayoutHandler(super::handlers::zst_cache::cached_drawn_layout_tx::<S, _>(f)))
     }
     /// Like [`El::on_drawn_layout_tx`], but preserves any previously installed drawn-layout
     /// handler on this element instead of overwriting it.
@@ -531,11 +484,7 @@ impl El {
     /// across both layers.
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn chain_on_drawn_layout_tx<S: 'static>(self, f: impl Fn(&mut S, [f32; 4], &mut Tx) + 'static) -> Self {
-        self.chain_on_drawn_layout_inner(
-            super::handlers::zst_cache::cached_chain_drawn_layout_tx::<S, _>(f),
-            #[cfg(debug_assertions)]
-            std::panic::Location::caller(),
-        )
+        self.chain_on_drawn_layout_handler(LayoutHandler(super::handlers::zst_cache::cached_chain_drawn_layout_tx::<S, _>(f)))
     }
     /// Called with `true` when this element comes on screen and `false` when it leaves, as a
     /// web page's `IntersectionObserver` reports: on screen is half of it showing in the window
@@ -546,7 +495,7 @@ impl El {
     /// screen, so the first report is the first time it shows. Use it to play a demo when the
     /// reader reaches it, or to stop a loop nobody can see.
     pub fn on_visible<S: 'static>(self, f: impl Fn(&mut S, bool, &mut Tx) + 'static) -> Self {
-        self.set_on_visible_inner(super::handlers::zst_cache::cached_on_visible::<S, _>(f))
+        self.on_visible_handler(BoolHandler(super::handlers::zst_cache::cached_on_visible::<S, _>(f)))
     }
     /// [`El::on_visible`] for a component that doesn't read the app's state, so it works in any
     /// app.
@@ -568,7 +517,7 @@ impl El {
     ///     });
     /// ```
     pub fn on_visible_any(self, f: impl Fn(bool, &mut Tx) + 'static) -> Self {
-        self.set_on_visible_inner(super::handlers::zst_cache::cached_on_visible_any(f))
+        self.on_visible_handler(BoolHandler(super::handlers::zst_cache::cached_on_visible_any(f)))
     }
     /// Configurable `IntersectionObserver` callback supporting an optional ancestor scroll/clip
     /// container root (key, key path, or full element path), positive or negative per-side

@@ -43,6 +43,7 @@ impl RuntimeCore {
     /// Whether any active scroll-snap viewport has a deferred snap ready to settle on the next
     /// frame (such as a continuous direct scroll gesture that just ended).
     #[doc(hidden)] pub fn has_due_scroll_snap(&mut self) -> bool {
+        if !scroll_snap_used() { return false; }
         let lists = self.node_lists();
         if lists.scroll_snaps.is_empty() { return false; }
         for &i in &lists.scroll_snaps {
@@ -67,7 +68,7 @@ impl RuntimeCore {
     /// resize tracking, and synchronous layout/resize re-snapping. Returns `(animating, moved)`.
     #[inline]
     #[doc(hidden)] pub fn settle_scroll_snaps(&mut self) -> (bool, bool) {
-        if self.node_lists().scroll_snaps.is_empty() { return (false, false); }
+        if !scroll_snap_used() || self.node_lists().scroll_snaps.is_empty() { return (false, false); }
         self.settle_scroll_snaps_cold()
     }
 
@@ -278,7 +279,7 @@ impl RuntimeCore {
     /// changed (and once after initial layout). Zero allocations when unchanged.
     #[inline]
     #[doc(hidden)] pub fn report_scroll_snap(&mut self) -> bool {
-        if self.node_lists().scroll_snaps.is_empty() { return false; }
+        if !scroll_snap_used() || self.node_lists().scroll_snaps.is_empty() { return false; }
         self.report_scroll_snap_cold()
     }
 

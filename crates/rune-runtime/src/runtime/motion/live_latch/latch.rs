@@ -203,6 +203,7 @@ impl timer_wake::FrameState {
                     inline_placed = true;
                 }
             }
+            if !cfg!(feature = "hot") && !crate::el::used::live_binding_used() { continue; }
             let node = &mut nodes[i];
             let needs_mut = match node.cold.get().and_then(|c| c.rare.get()) {
                 Some(rare) if !rare.live.is_empty() => {

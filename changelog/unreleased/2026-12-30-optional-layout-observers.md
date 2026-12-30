@@ -1,0 +1,1 @@
+- Web builds with link-time optimisation can omit unused layout and visibility observers, CSS scroll snap, live property bindings and optional transitions. Apps can enable each through its usual builder after the first frame.

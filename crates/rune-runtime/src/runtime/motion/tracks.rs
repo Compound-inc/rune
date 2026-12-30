@@ -571,6 +571,7 @@ impl MotionState {
         pinh_clips: &mut ([f32; 4], [f32; 4]),
         pcold: &mut InhCold,
     ) -> Option<FlightDest> {
+        if !cfg!(feature = "hot") && !crate::el::used::flight_used() { return None; }
         let dxy = [pinh.dx - pcold.cover[0], pinh.dy - pcold.cover[1]];
         if lifted && self.launches().launched(node_id) {
             let dest_clip = if paint.inh_mod_of(pinh).turn != 0 {

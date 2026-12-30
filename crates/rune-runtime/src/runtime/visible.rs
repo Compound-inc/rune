@@ -483,6 +483,7 @@ impl RuntimeCore {
     /// threshold bucket changed since the last frame. True when it queued any.
     #[inline]
     #[doc(hidden)] pub fn report_visible(&mut self) -> bool {
+        if !cfg!(feature = "hot") && !crate::el::used::visibility_used() { return false; }
         if (!self.tree.has_drawn_layout() || self.node_lists().on_visible.is_empty()) && self.commit.visible_fired_empty() { return false; }
         self.report_visible_active()
     }

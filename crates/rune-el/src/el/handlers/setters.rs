@@ -107,6 +107,13 @@ define_took_chain_fns! {
 
 macro_rules! el_handler_setters {
     (@mark iso) => { rune_core::render_used::mark_layer_isolation() };
+    (@mark drawn_layout) => { crate::el::used::mark_drawn_layout() };
+    (@mark scroll_snap) => {{
+        rune_core::render_used::mark_layer_isolation();
+        crate::el::used::mark_scroll_snap();
+    }};
+    (@mark visibility) => { crate::el::used::mark_visibility() };
+    (@mark visible_rows) => { crate::el::used::mark_visible_rows() };
     (@one $(#[$m:meta])* [$(@ $iso:ident)? handlers] $f:ident ($p:ident : $H:ty) => $slot:ident) => {
         $(#[$m])* #[inline(never)]
         pub fn $f(mut self, $p: $H) -> Self {
@@ -315,7 +322,7 @@ impl El {
         /// `Tx::live_only` / `Tx::local_only` flags.
         [@iso chain_handlers(chain_bool_fn)] chain_on_pressing_change_handler(handler: BoolHandler) => on_pressing_change;
         /// [`El::on_visible`] accepting a pre-erased [`BoolHandler`] without an extra `Rc`.
-        [handlers] on_visible_handler(handler: BoolHandler) => on_visible;
+        [@visibility handlers] on_visible_handler(handler: BoolHandler) => on_visible;
         /// [`El::on_window_focus`] accepting a pre-erased [`BoolHandler`] without an extra `Rc`.
         [handlers] on_window_focus_handler(handler: BoolHandler) => on_window_focus;
         /// [`El::on_step_limit`] accepting a pre-erased [`BoolHandler`] without an extra `Rc`.
@@ -380,11 +387,11 @@ impl El {
         /// Moves `handler`'s `Rc` directly into the slot with zero allocation when empty.
         [chain_handlers_tracked(layout, chain_layout_fn)] chain_on_layout_handler(handler: LayoutHandler) => on_layout;
         /// [`El::on_drawn_layout_tx`] accepting a pre-erased [`LayoutHandler`] without an extra `Rc`.
-        [handlers_tracked(drawn_layout)] on_drawn_layout_handler(handler: LayoutHandler) => on_drawn_layout;
+        [@drawn_layout handlers_tracked(drawn_layout)] on_drawn_layout_handler(handler: LayoutHandler) => on_drawn_layout;
         /// [`El::chain_on_drawn_layout_tx`] accepting a pre-erased [`LayoutHandler`].
         ///
         /// Moves `handler`'s `Rc` directly into the slot with zero allocation when empty.
-        [chain_handlers_tracked(drawn_layout, chain_layout_fn)] chain_on_drawn_layout_handler(handler: LayoutHandler) => on_drawn_layout;
+        [@drawn_layout chain_handlers_tracked(drawn_layout, chain_layout_fn)] chain_on_drawn_layout_handler(handler: LayoutHandler) => on_drawn_layout;
 
         // ── ValueHandler, EditLens, PointerHandler & Gesture slots ───────────────────────────────
 
