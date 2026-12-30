@@ -192,15 +192,13 @@ fn build_inner(id: &str, item: TabItemCore<'_>, at: Place, prev: Option<&str>, s
         grounded(pill, composite, st.tab_radius)
     } else if drop_onto_target {
         style_drop_target(pill, overlay, c.border_focus)
+    } else if at.active || editing || item.marked {
+        pill.fill(overlay).group_fill(overlay)
     } else {
-        pill.fill(if at.active || editing || item.marked { overlay } else { Color::TRANSPARENT })
+        // Keep the same snapping parent for the centred status mark when selection changes.
+        // The slot's hover group also reaches the half-gap above and below a vertical pill.
+        pill.group_fill(c.hover)
     };
-    // The hover wash, instant as the web's `:hover` is: the slot's own on a horizontal tab; a
-    // vertical slot reaches into the gaps, so its pill carries the wash as a layer.
-    let washes = !at.active && !lifted && !editing && !item.marked && !drop_onto_target;
-    if vertical {
-        pill = attach_vertical_hover(pill, st.tab_radius, c.hover, washes);
-    }
     pill = match (vertical, icon_only) {
         (true, _) => pill.px(st.link_inset).gap(if two_line { 6.0 } else { 8.0 }),
         (false, true) => pill.justify_center(),
@@ -261,10 +259,9 @@ fn build_inner(id: &str, item: TabItemCore<'_>, at: Place, prev: Option<&str>, s
         .hover_motion(Anim::INSTANT, Anim::INSTANT)
         // Tabs step aside for a drag on the reorder spring; everything else reflows.
         .motion(if reordering { st.spring } else { rune_motion::motion::REFLOW })
-        .offset(shift[0], shift[1]);
+        .offset(shift[0], shift[1]).pixel_snap_offset(false);
     slot = apply_slot_transition(slot, at.virtual_band);
     slot = match at.width {
-        Some(w) if washes => slot.w(w).h(h).radius(st.tab_radius).hover(c.hover),
         Some(w) => slot.w(w).h(h),
         None => slot.w_full().h(before + h + after).pt(before).pb(after),
     };
@@ -327,12 +324,6 @@ fn build_inner(id: &str, item: TabItemCore<'_>, at: Place, prev: Option<&str>, s
 #[inline(never)]
 fn style_drop_target(pill: El, overlay: Color, border: Color) -> El {
     pill.fill(overlay).border(DROP_TARGET_BORDER_WIDTH, border)
-}
-
-#[inline(never)]
-fn attach_vertical_hover(pill: El, radius: f32, hover: Color, washes: bool) -> El {
-    // Mounted whatever the state, so a press that lifts the tab doesn't cut it away.
-    pill.child(hidden(el().key("hover").pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).radius(radius).fill(hover).group_opacity(0.0, if washes { 1.0 } else { 0.0 })))
 }
 
 #[inline(never)]

@@ -616,7 +616,7 @@ pub(super) fn build_header(
     };
     wrap = wrap
         .motion(if reordering { st.spring } else { rune_motion::motion::REFLOW })
-        .offset(shift[0], shift[1])
+        .offset(shift[0], shift[1]).pixel_snap_offset(false)
         .child(g.header);
 
     if torn && bind.has_access() {

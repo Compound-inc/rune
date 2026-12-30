@@ -903,3 +903,55 @@ fn icon_only_tab_badge_and_cutout_scale_with_text_scale() {
         );
     }
 }
+
+#[test]
+fn dropping_a_reordered_tab_does_not_nudge_its_neighbor() {
+    struct State {
+        tabs: Vec<&'static str>,
+        drag: TabDragState,
+        active: String,
+    }
+    fn view(s: &State, _: &mut rune::Cx<State>) -> El {
+        let k = Kit::neutral(true);
+        let tabs = s.tabs.iter().map(|&id| {
+            let avatar = rune::row().size(16.0, 16.0).center().fill(Color::WHITE)
+                .child(rune::text(id).font(k.ty.small).color(Color::BLACK));
+            TabItem::new(id, id).avatar(avatar)
+        });
+        let strip = TabStrip::new("strip", TabOrientation::Horizontal)
+            .tabs(tabs)
+            .active(Some(&s.active))
+            .viewport_width(Some(567.0))
+            .on_close(|_, _, _| {})
+            .on_select(|s: &mut State, id, _| s.active = id.to_owned())
+            .drag_state(&s.drag, |s: &mut State| &mut s.drag)
+            .on_reorder(|s: &mut State, r, _| {
+                let tab = s.tabs.remove(r.from);
+                s.tabs.insert(r.to, tab);
+            })
+            .build(&k);
+        col().size(567.0, 90.0).child(strip)
+    }
+    for scale in [1.0, 1.1, 1.25, 1.3333334, 1.5, 1.6666666, 1.75, 1.8, 2.0] {
+        let init = State { active: "d".into(), tabs: vec!["a", "b", "c", "d"], drag: TabDragState::default() };
+        let mut rt = rune::Runtime::new(init, view, (567.0, 90.0), rune::Env::new(true, scale));
+        rt.set_paint_keep_strict(true);
+        let mut run = rune::motion_gate::Run::new(rt, 120.0);
+        run.idle(0.35);
+        run.step();
+        let r = run.rt.elements().into_iter().find(|e| e.key.as_deref() == Some("t-a")).unwrap().rect;
+        let (x, y) = (r[0] + r[2] * 0.5, r[1] + r[3] * 0.5);
+        run.act("grab", |rt| { rt.pointer_move(x, y); rt.pointer_down(x, y); });
+        for offset in [10.0, 60.0, 100.0, 150.0, 200.0, 250.0, 290.0] {
+            run.act("move", |rt| { rt.pointer_move(x + offset, y); });
+        }
+        run.play(0.65);
+        run.act("drop", |rt| { rt.pointer_up(x + 290.0, y); });
+        run.play(0.6);
+        assert_eq!(run.rt.state.tabs, ["b", "c", "a", "d"]);
+        assert_eq!(run.rt.paint_keep_mismatches(), 0);
+        let jitter: Vec<_> = rune::motion_gate::check(&run.rec)
+            .into_iter().filter(|f| f.kind == "pixel-jitter").collect();
+        assert!(jitter.is_empty(), "tab drop at {scale}×: {jitter:?}");
+    }
+}

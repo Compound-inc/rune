@@ -184,7 +184,7 @@ impl<'a> Decorations<'a> {
             self.key_buf.push_str(&st.list_key);
             self.key_buf.push_str("-break-");
             self.key_buf.push_str(&b.key);
-            let wrap = el().key(self.key_buf.as_str()).motion(rune_motion::motion::REFLOW).offset(shift[0], shift[1]).child(b.el);
+            let wrap = el().key(self.key_buf.as_str()).motion(rune_motion::motion::REFLOW).offset(shift[0], shift[1]).pixel_snap_offset(false).child(b.el);
             tabs.push(if self.vertical { wrap.w_full().pt(pad[0]).pb(pad[1]) } else { wrap });
             *prev_was_tab = false;
         }

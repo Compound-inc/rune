@@ -1,0 +1,1 @@
+- **Steadier tab strips.** Selecting or dropping a tab at fractional display scales keeps the status marks and neighboring labels aligned.
