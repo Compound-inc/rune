@@ -7,9 +7,12 @@
 //! 3. Nested + windowed `virtual_rows` bottom-pinned folds (`v.before_f64 != 0`).
 //! 4. Two-fold middle cohort `[A, F_1, M, F_2, B]` + mid-fold `rt.wheel(...)` detach handoff.
 
+#[path = "support/paint.rs"]
+mod paint;
+
 use std::borrow::Cow;
 
-use rune::render::KIND_GLYPH;
+use rune::render::Kind;
 use rune::{Color, Cx, El, Env, FontSmoothing, GrowthSpec, Runtime, ScrollSpec, Spring, col, el, row, text};
 
 const UPPER_COLOR: Color = Color { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
@@ -22,9 +25,8 @@ fn is_middle(f: [f32; 4]) -> bool { f[1] > 0.95 && f[0] < 0.05 && f[2] < 0.05 }
 fn is_footer(f: [f32; 4]) -> bool { f[2] > 0.95 && f[0] < 0.05 && f[1] < 0.05 }
 
 fn glyph_ys<S: 'static>(rt: &Runtime<S>, pred: fn([f32; 4]) -> bool) -> Vec<f32> {
-    rt.instances
-        .iter()
-        .filter(|i| i.params[1] == KIND_GLYPH && pred(i.fill))
+    paint::presented(rt)
+        .filter(|i| i.kind() == Some(Kind::Glyph) && pred(i.fill))
         .map(|i| i.rect[1])
         .collect()
 }
@@ -457,6 +459,51 @@ fn two_fold_view(s: &TwoFoldState, _: &mut Cx<TwoFoldState>) -> El {
         .size(400.0, 440.0)
         .scroll(ScrollSpec::stick_bottom())
         .child(stack)
+}
+
+#[test]
+fn pinned_fold_lands_without_reversing() {
+    use rune::motion_gate::{self, Run};
+
+    motion_gate::gate_rows(vec![("pinned-fold-landing/1.98".into(), Box::new(|| {
+        let rt = make_runtime(
+            TwoFoldState { open1: false, open2: false },
+            two_fold_view,
+            (400.0, 440.0),
+            1.98,
+            FontSmoothing::WindfoilChromium,
+        );
+        let mut run = Run::new(rt, 120.0);
+        run.step();
+        let footer = glyph_ys(&run.rt, is_footer);
+        let mut prev = glyph_ys(&run.rt, is_middle);
+        assert!(!footer.is_empty() && !prev.is_empty());
+        for first in [true, false] {
+            let start = prev[0];
+            run.act(if first { "open first" } else { "open second" }, |rt| {
+                rt.update(move |s, tx| {
+                    if first { s.open1 = true; } else { s.open2 = true; }
+                    tx.animated();
+                });
+            });
+            for _ in 0..100 {
+                let middle = glyph_ys(&run.rt, is_middle);
+                if first {
+                    assert_exact_eq(&middle, &prev, 1e-4, "stationary middle");
+                } else {
+                    assert_monotone_step(&middle, &prev, -1.0, "middle");
+                }
+                assert_exact_eq(&glyph_ys(&run.rt, is_footer), &footer, 1e-4, "footer");
+                assert_eq!(run.rt.paint_keep_mismatches(), 0);
+                prev = middle;
+                if !run.rt.animating { break; }
+                run.step();
+            }
+            assert!(!run.rt.animating);
+            if !first { assert!(prev[0] < start); }
+        }
+        run.rec
+    }))], &[]);
 }
 
 #[test]

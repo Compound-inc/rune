@@ -1,0 +1,1 @@
+- Fixed a small backward step in text above a bottom-pinned fold as it settled at fractional display scales.
