@@ -32,7 +32,13 @@ fn list(s: List) -> Runtime<List> {
 fn edges(rt: &Runtime<List>) -> ([f32; 2], [f32; 2]) {
     let row = rt.instances.iter().find(|i| i.fill[3] > 0.99).expect("a row");
     assert!(rt.instances.iter().all(|i| i.fade[3] == 0), "fade[3] stays reserved for the layer clip radius");
-    let (w, o) = unpack_fade(row.fade);
+    // A promoted scroll viewport stores its edge mask on the spatial node shared by its rows.
+    let fade = match row.spatial_id() {
+        0 => row.fade,
+        id => rt.spatial_nodes()[usize::from(id)].fade,
+    };
+    assert_eq!(fade[3], 0);
+    let (w, o) = unpack_fade(fade);
     ([w[1], w[3]], [o[1], o[3]])
 }
 
@@ -110,6 +116,7 @@ fn edge_pixels_fade_by_the_hidden_extent() {
     let size = ((200.0 * SCALE) as u32, (300.0 * SCALE) as u32);
     let target = Offscreen::new(&gpu.device, size.0, size.1);
     let mut alpha_at = |rt: &mut Runtime<List>, y: f32| {
+        renderer.set_spatial_nodes(rt.spatial_nodes());
         renderer.prepare(&gpu.device, &gpu.queue, &mut rt.text.atlas, &rt.instances, size);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         renderer.draw(&mut encoder, &target.view, [0.0; 4]);
@@ -128,4 +135,8 @@ fn edge_pixels_fade_by_the_hidden_extent() {
     let half = alpha_at(&mut rt, 0.25);
     assert!((110..=145).contains(&half), "half strength leaves about half alpha at the edge: {half}");
     assert_eq!(alpha_at(&mut rt, FADE + 0.5), 255, "and is done a full fade width in");
+
+    let mut pinned = list(List { rows: 40, stick: true, ..Default::default() });
+    assert!(alpha_at(&mut pinned, 0.25) < 10, "the hidden rows above fade the top edge");
+    assert!(alpha_at(&mut pinned, 199.75) > 250, "the bottom edge stays opaque while pinned");
 }
