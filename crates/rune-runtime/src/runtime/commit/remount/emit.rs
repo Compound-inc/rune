@@ -464,7 +464,7 @@ impl EmitCtx<'_> {
             let slot = plan.old_idx();
             let dirty = match plan {
                 Plan::List(p) => self.apply_list_plan(p, &dirty_plans),
-                Plan::Items(p) => self.apply_items_plan(p, &dirty_plans),
+                Plan::Items(p) => virtual_items::VirtualItemsState::used() && self.apply_items_plan(p, &dirty_plans),
             };
             if dirty {
                 dirty_plans.push(slot);

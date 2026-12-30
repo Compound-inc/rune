@@ -248,10 +248,15 @@ impl AfterPresentedQueue {
         let Some(f) = request.take() else {
             return;
         };
-        self.enqueue_fn(f);
+        self.enqueue_inner(f);
     }
 
     pub fn enqueue_fn(&mut self, f: AfterPresentedFn) {
+        crate::el::used::mark_after_presented();
+        self.enqueue_inner(f);
+    }
+
+    fn enqueue_inner(&mut self, f: AfterPresentedFn) {
         self.next_id = self.next_id.wrapping_add(1).max(1);
         let id = self.next_id;
         self.pending.push_back(id);

@@ -375,8 +375,14 @@ impl ItemContainer {
 }
 
 impl VirtualItemsState {
+    #[inline(always)]
+    pub(crate) fn used() -> bool {
+        cfg!(feature = "hot") || crate::el::used::virtual_items_used()
+    }
+
     #[inline]
     #[doc(hidden)] pub fn rest(&mut self) {
+        if !Self::used() { return; }
         use crate::runtime::rest::{shrink_map, shrink_set, shrink_vec};
         for c in self.containers.values_mut() {
             shrink_vec(&mut c.desired_keys, 16);
@@ -389,7 +395,7 @@ impl VirtualItemsState {
     }
 
     #[doc(hidden)] pub fn is_empty(&self) -> bool {
-        self.containers.is_empty()
+        !Self::used() || self.containers.is_empty()
     }
 
     #[inline]
@@ -492,6 +498,7 @@ impl VirtualItemsState {
     /// Commits staged window state for all containers after `apply` succeeds, returning whether
     /// at least one container committed a staged window.
     #[doc(hidden)] pub fn commit_staged(&mut self) -> bool {
+        if !Self::used() { return false; }
         let mut committed = false;
         for entry in self.containers.values_mut() {
             committed |= entry.commit_staged();
@@ -505,6 +512,7 @@ impl VirtualItemsState {
         &self,
         mut matches: impl FnMut(&str) -> bool,
     ) -> Vec<(String, ItemContainer)> {
+        if !Self::used() { return Vec::new(); }
         self.containers
             .iter()
             .filter(|(p, _)| matches(p.as_str()))
@@ -518,6 +526,7 @@ impl VirtualItemsState {
         mut matches: impl FnMut(&str) -> bool,
         saved: Vec<(String, ItemContainer)>,
     ) {
+        if !Self::used() { return; }
         self.containers.retain(|p, _| !matches(p.as_str()));
         for (p, c) in saved {
             self.containers.insert(p, c);
@@ -603,6 +612,7 @@ impl VirtualItemsState {
         missing: usize,
         version_changed: bool,
     ) -> (bool, Option<f64>) {
+        if !Self::used() { return (false, None); }
         if !wanted {
             self.fill.step(FillEvent::Frame { now, wanted: false, missing: 0, version_changed: false });
             return (false, None);

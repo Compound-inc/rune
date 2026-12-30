@@ -476,14 +476,7 @@ impl RuntimeCore {
         for request in tx.take_cold(|cold| &mut cold.user_presence).into_iter().filter_map(|call| call.take()) {
             self.request_user_presence(request);
         }
-        if cfg!(feature = "hot") || crate::el::used::frame_capture_used() {
-            for request in tx.take_cold(|cold| &mut cold.frame_captures) {
-                self.host.frame_captures.enqueue(request);
-            }
-        }
-        for request in tx.take_cold(|cold| &mut cold.after_presented) {
-            self.host.after_presented.enqueue(request);
-        }
+        self.latch_host_callbacks(tx);
         for request in tx.take_cold(|cold| &mut cold.anim_completions) {
             self.motion.completions.register(request);
         }

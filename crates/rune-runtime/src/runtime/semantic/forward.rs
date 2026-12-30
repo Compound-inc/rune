@@ -268,6 +268,7 @@ impl RuntimeCore {
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     #[inline]
     #[doc(hidden)] pub fn a11y_portal_owned(&self, i: usize) -> Vec<usize> {
+        if !cfg!(feature = "hot") && !crate::el::used::portal_used() { return Vec::new(); }
         (hooks::a11y().portal_owned)(self.semantic_view(), i)
     }
 

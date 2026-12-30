@@ -84,6 +84,7 @@ impl PendingWebOverlay {
         defaults: &WebOverlayDefaults,
         shared: Arc<Shared<T>>,
     ) -> Self {
+        super::mark_in_canvas();
         let overrides = OverlayRuntimeOverrides {
             font_smoothing: spec.font_smoothing,
             wheel_glide: spec.wheel_glide,

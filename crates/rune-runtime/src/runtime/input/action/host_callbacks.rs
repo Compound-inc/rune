@@ -28,6 +28,11 @@ fn frame_capture_enabled() -> bool {
     cfg!(feature = "hot") || crate::el::used::frame_capture_used()
 }
 
+#[inline(always)]
+fn after_presented_enabled() -> bool {
+    cfg!(feature = "hot") || crate::el::used::after_presented_used()
+}
+
 macro_rules! host_callback_queue {
     (
         field: $field:ident, variant: $variant:ident, pending: $pending:ty, result: $result:ty,
@@ -95,6 +100,19 @@ macro_rules! host_callback_queue {
 }
 
 impl RuntimeCore {
+    pub(crate) fn latch_host_callbacks(&mut self, tx: &mut Tx) {
+        if frame_capture_enabled() {
+            for request in tx.take_cold(|cold| &mut cold.frame_captures) {
+                self.host.frame_captures.enqueue(request);
+            }
+        }
+        if after_presented_enabled() {
+            for request in tx.take_cold(|cold| &mut cold.after_presented) {
+                self.host.after_presented.enqueue(request);
+            }
+        }
+    }
+
     queue_a11y_actions! {
         #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
         push #[doc(hidden)] pub fn queue_a11y(path: String, act: A11yAct) => Action::A11y(path, act);
@@ -171,6 +189,7 @@ impl RuntimeCore {
     host_callback_queue! {
         field: after_presented, variant: AfterPresented, pending: u64,
         result: crate::PresentedOutcome,
+        guard: after_presented_enabled(),
         has_pending: has_pending_after_presented, take: take_after_presented,
         answer: answer_after_presented, run: run_after_presented,
         cancel: cancel_after_presented() => crate::PresentedOutcome::Discarded,

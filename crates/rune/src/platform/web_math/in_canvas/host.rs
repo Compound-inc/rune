@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::app::{CloseResponse, OnWindow};
 use crate::el::Shell;
+use crate::platform::target_hooks::web::in_canvas_used;
 use crate::runtime::{AppDriver, RuntimeCore};
 use crate::window::WakeEvent;
 use crate::windows::AnyWindowSpec;
@@ -138,6 +139,7 @@ impl InCanvasManager {
 
     #[inline]
     pub(crate) fn has_visible(&self) -> bool {
+        if !in_canvas_used() { return false; }
         self.z_order
             .iter()
             .any(|&idx| self.slots.get(idx).and_then(Option::as_ref).is_some_and(Slot::visible))
@@ -155,6 +157,7 @@ impl InCanvasManager {
 
     #[inline]
     pub(crate) fn focused_slot(&self) -> Option<usize> {
+        if !in_canvas_used() { return None; }
         self.focused
     }
 
@@ -210,7 +213,7 @@ impl InCanvasManager {
 
     #[cfg(test)]
     pub(crate) fn focused_key(&self) -> Option<&str> {
-        let idx = self.focused?;
+        let idx = self.focused_slot()?;
         self.slots.get(idx)?.as_ref()?.key()
     }
 
@@ -234,13 +237,13 @@ impl InCanvasManager {
     }
 
     pub(crate) fn focused_rt(&self) -> Option<(&RuntimeCore, [f32; 4])> {
-        let idx = self.focused?;
+        let idx = self.focused_slot()?;
         let slot = self.slots.get(idx)?.as_ref()?;
         Some((slot.rt()?, slot.content()))
     }
 
     pub(crate) fn focused_rt_mut(&mut self) -> Option<(&mut RuntimeCore, [f32; 4])> {
-        let idx = self.focused?;
+        let idx = self.focused_slot()?;
         let slot = self.slots.get_mut(idx)?.as_mut()?;
         let content = slot.content();
         Some((slot.rt_mut()?, content))
@@ -250,7 +253,7 @@ impl InCanvasManager {
         &mut self,
         f: impl FnOnce(&mut RuntimeCore, &mut dyn AppDriver, [f32; 4]) -> R,
     ) -> Option<R> {
-        let idx = self.focused?;
+        let idx = self.focused_slot()?;
         let slot = self.slots.get_mut(idx)?.as_mut()?;
         let content = slot.content();
         let mut f = Some(f);

@@ -200,6 +200,7 @@ impl Default for Keymap {
 impl Keymap {
     /// Creates an empty keymap using [`DEFAULT_CHORD_TIMEOUT_SECS`] (1.0 s) and the host platform.
     pub fn new() -> Self {
+        crate::el::used::mark_keymap();
         Self {
             bindings: Vec::new(),
             chord_timeout: Duration::from_secs_f64(DEFAULT_CHORD_TIMEOUT_SECS),

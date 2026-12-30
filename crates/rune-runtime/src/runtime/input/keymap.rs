@@ -57,6 +57,11 @@ impl Default for KeymapRuntime {
 }
 
 impl KeymapRuntime {
+    #[inline(always)]
+    fn used() -> bool {
+        cfg!(feature = "hot") || crate::el::used::keymap_used()
+    }
+
     #[inline]
     #[doc(hidden)] pub fn new() -> Self {
         Self {
@@ -87,12 +92,12 @@ impl KeymapRuntime {
     /// When false, `RuntimeCore::transaction` skips boxing `TxCold`.
     #[inline]
     #[doc(hidden)] pub fn is_engaged(&self) -> bool {
-        self.keymap.is_some() || self.tree_has_keymap || self.machine.is_pending()
+        Self::used() && (self.keymap.is_some() || self.tree_has_keymap || self.machine.is_pending())
     }
 
     #[inline]
     #[doc(hidden)] pub fn is_routing_active(&self) -> bool {
-        self.has_keymap() || self.machine.is_pending()
+        Self::used() && (self.has_keymap() || self.machine.is_pending())
     }
 
     #[inline]
@@ -267,7 +272,7 @@ impl RuntimeCore {
     /// Cancels any pending multi-keystroke chord sequence without replaying buffered keys.
     /// Returns `true` if a pending sequence was active and cancelled.
     #[doc(hidden)] pub fn cancel_pending_keymap(&mut self) -> bool {
-        if !self.kbd.keymap.machine.is_pending() {
+        if !KeymapRuntime::used() || !self.kbd.keymap.machine.is_pending() {
             return false;
         }
         self.kbd.keymap.pending_scope = ActionScope::FocusLocal;
@@ -311,14 +316,16 @@ impl RuntimeCore {
     /// view that queried `Cx::is_action_available` / `Cx::has_key_context` / `Cx::shortcut_label`
     /// needs a same-frame follow-up commit (e.g. after `autofocus` or mounting a new handler).
     #[doc(hidden)] pub fn sync_keymap_after_commit(&mut self) -> bool {
+        // A later keymap installation must still invalidate a view that queried its context.
+        let mask = self.kbd.keymap.cx_cell.read_mask();
+        self.kbd.keymap.last_read_mask = mask;
+        if !KeymapRuntime::used() { return false; }
         self.kbd.keymap.tree_has_keymap = self.tree.walk_nodes().any(|(_, n)| {
             n.handlers
                 .get()
                 .is_some_and(|h| h.keymap.as_deref().is_some_and(|k| k.is_active()))
         }) || self.has_virtual_keymap();
-        let mask = self.kbd.keymap.cx_cell.read_mask();
         let pre_snap = self.kbd.keymap.cx_cell.snapshot();
-        self.kbd.keymap.last_read_mask = mask;
         if mask == 0 {
             self.kbd.keymap.last_view_snapshot = None;
             return false;
@@ -381,6 +388,7 @@ impl RuntimeCore {
 
     /// Fires a due pending-chord timeout on the runtime frame clock (`self.clock`).
     #[doc(hidden)] pub fn fire_keymap_timeout(&mut self) {
+        if !KeymapRuntime::used() { return; }
         let Some(attempt) = self.kbd.keymap.machine.pending_attempt() else { return };
         if !self.kbd.keymap.pending_due(self.clock) {
             return;

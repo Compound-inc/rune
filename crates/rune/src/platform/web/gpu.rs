@@ -680,7 +680,9 @@ pub(super) fn submit_gpu_frame(
     before_present();
     side.gpu.queue.present(frame);
     on_presented(side);
-    if let Some((batch, poll_device)) = capture {
+    if (cfg!(feature = "hot") || crate::el::used::frame_capture_used())
+        && let Some((batch, poll_device)) = capture
+    {
         finish_capture(batch, poll_device, frame_capture.sink());
     }
     SubmittedGpu { present_ok: !side.gpu.is_lost(), copy }

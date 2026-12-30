@@ -276,6 +276,7 @@ pub mod window {
     }
 
     impl VirtualItemsState {
+        pub(crate) const fn used() -> bool { false }
         pub fn rest(&mut self) {}
         #[doc(hidden)] pub fn is_empty(&self) -> bool {
             true

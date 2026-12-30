@@ -288,6 +288,9 @@ fn composite_bgra_over_blends_transparent_opaque_and_translucent_pixels() {
 fn open_window_lifecycle_z_order_focus_routing_and_handle_placement() {
     let _ = crate::windows::take_opened();
     let (mut mgr, wakes) = test_manager((1000.0, 700.0), 2.0);
+    assert!(!mgr.has_visible());
+    assert_eq!(mgr.focused_slot(), None);
+    let _ = mgr.step_all(0.0);
     let h1 = crate::open_window(
         plain_spec("first", (300.0, 200.0)).logical_position((40.0, 60.0)),
     );
@@ -297,6 +300,7 @@ fn open_window_lifecycle_z_order_focus_routing_and_handle_placement() {
 
     let res = mgr.drain_all(None);
     assert!(res.changed);
+    assert!(mgr.has_visible());
     assert_eq!(mgr.visible_window_keys(), vec!["first", "second"]);
     assert_eq!(mgr.focused_key(), Some("second"));
     assert!(!mgr.primary_should_have_focus());
@@ -478,12 +482,14 @@ fn overlay_placement_input_regions_keys_and_outside_press() {
     .on_availability(|s, a, _| s.avail = Some(a));
     spec.on_outside_press = Some(|s, _, _| s.outside_clicks += 1);
 
+    let (mut mgr, _) = test_manager((800.0, 600.0), 1.0);
+    assert!(!mgr.has_visible());
+    let _ = mgr.step_all(0.0);
     let (pending, handle) = PendingWebOverlay::new(
         spec,
         OvState { avail: None, outside_clicks: 0, presented: 0, hidden: 0 },
         &WebOverlayDefaults::default(),
     );
-    let (mut mgr, _) = test_manager((800.0, 600.0), 1.0);
     let slot = mgr.add_overlay(pending);
     assert_eq!(handle.availability(), Availability::Available);
     assert!(!mgr.has_visible());

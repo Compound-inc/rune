@@ -165,7 +165,9 @@ impl Measurement<'_> {
             if let Some(id) = record_list_id {
                 el.cold_mut().virtual_flat = crate::el::VirtualFlat::Record(id);
             }
-        } else if let Some(source) = el.cold.virtual_items.clone() {
+        } else if crate::runtime::virtual_items::VirtualItemsState::used()
+            && let Some(source) = el.cold.virtual_items.clone()
+        {
             assert!(el.children.is_empty(), "`.virtual_items(..)` at {path:?} builds its own items; it takes no children");
             let enclosing = self.retained.enclosing_id(&path);
             let build = |this: &mut Self| {

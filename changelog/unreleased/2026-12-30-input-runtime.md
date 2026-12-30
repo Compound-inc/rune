@@ -1,0 +1,1 @@
+- **Smaller runtime for apps with simple input and layouts.** Rune skips the key binding tree scan until a binding, action or context is registered. Optimized builds can also omit unused portal relocation, free-form virtual items, presentation callbacks and in-canvas window rendering. Apps can still activate each feature after their first frame.

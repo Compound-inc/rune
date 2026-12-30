@@ -515,6 +515,7 @@ fn finalize_portal_content(
     if let Some(w) = meas.portal_warnings.as_deref_mut() {
         w.begin_commit();
     }
+    if !cfg!(feature = "hot") && !crate::el::used::portal_used() { return; }
     let (portal_start, target_start) = marks;
     if portal_gen() == portal_start && !root.flags.has(ElFlags::HAS_PORTAL) {
         return;

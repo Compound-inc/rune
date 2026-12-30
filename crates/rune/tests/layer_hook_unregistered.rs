@@ -628,6 +628,112 @@ fn run_optional_text_case(build: fn() -> El, used: fn() -> bool) {
     assert!(used());
 }
 
+fn run_late_keymap_case() {
+    use rune_el::el::used;
+    use std::cell::Cell;
+
+    fn view(has_label: &Cell<bool>, cx: &mut Cx<Cell<bool>>) -> El {
+        has_label.set(cx.shortcut_label("save").is_some());
+        el().size(40.0, 40.0)
+    }
+
+    let mut rt = Runtime::new(Cell::new(false), view, (40.0, 40.0), Env::default());
+    rt.frame(0.0);
+    assert!(!used::keymap_used());
+    assert!(!rt.state.get());
+
+    rt.set_keymap(rune::Keymap::new().bind("ctrl+s", "save"));
+    rt.frame(0.0);
+    assert!(used::keymap_used());
+    assert!(rt.state.get());
+    rt.clear_keymap();
+    rt.frame(0.0);
+    assert!(!rt.state.get());
+}
+
+fn run_late_handlers_case() {
+    use rune_el::el::used;
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    struct Items(Cell<u64>);
+    impl rune::VirtualItems for Items {
+        fn version(&self) -> u64 { self.0.get() }
+        fn keys(&self) -> Vec<String> { vec![format!("item-{}", self.version())] }
+        fn build(&self, _: &str) -> El { el().absolute(0.0, 0.0).size(10.0, 10.0) }
+    }
+
+    #[derive(Default)]
+    struct State {
+        items: Option<Rc<Items>>,
+        actions: u32,
+        presented: u32,
+        captured: u32,
+    }
+
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let root = col().size(240.0, 120.0);
+        let Some(items) = &s.items else { return root; };
+        root.child(
+            el().key("trigger").size(40.0, 40.0).focusable(true)
+                .on_action_id("save", |s: &mut State, _| { s.actions += 1; true })
+                .portal("layer", el().key("flyout").size(10.0, 10.0)),
+        )
+        .child(el().key("nodes").size(100.0, 40.0).virtual_items(items.clone()))
+        .child(el().key("host").size(80.0, 30.0).overlay_target("layer"))
+    }
+
+    let mut rt = Runtime::new(State::default(), view, (240.0, 120.0), Env::default());
+    rt.frame(0.0);
+    assert!(!used::keymap_used());
+    assert!(!used::portal_used());
+    assert!(!used::virtual_items_used());
+    assert!(!used::after_presented_used());
+    assert!(!used::frame_capture_used());
+
+    let items = Rc::new(Items(Cell::new(1)));
+    rt.update(|s, tx| {
+        s.items = Some(items.clone());
+        tx.instant();
+        tx.focus("trigger", false);
+        tx.after_presented(|s: &mut State, _, _| s.presented += 1);
+        tx.capture_frame(|s: &mut State, result, _| {
+            assert!(matches!(result, Err(rune::CaptureError::DeviceLost)));
+            s.captured += 1;
+        });
+    });
+    rt.frame(0.0);
+    assert!(used::keymap_used());
+    assert!(used::portal_used());
+    assert!(used::virtual_items_used());
+    assert!(used::after_presented_used());
+    assert!(used::frame_capture_used());
+    assert!(rt.portal_warnings().is_empty());
+    let contains = |rt: &Runtime<State>, key: &str| {
+        rt.elements().iter().any(|e| e.key.as_deref() == Some(key))
+    };
+    assert!(contains(&rt, "flyout"));
+    assert!(contains(&rt, "item-1"));
+    assert!(rt.is_action_available("save"));
+    assert!(rt.keymap().is_none());
+    rt.update(|_, tx| tx.dispatch_action("save"));
+    let capture = rt.core_mut().take_frame_captures();
+    assert_eq!(capture.len(), 1);
+    rt.core_mut().answer_frame_capture(capture[0].id, Err(rune::CaptureError::DeviceLost));
+    let pending = rt.core_mut().take_after_presented();
+    assert_eq!(pending.len(), 1);
+    rt.core_mut().answer_after_presented(pending[0], rune::PresentedOutcome::Presented(None));
+    rt.frame(0.0);
+    assert_eq!(rt.state.actions, 1);
+    assert_eq!(rt.state.presented, 1);
+    assert_eq!(rt.state.captured, 1);
+
+    items.0.set(2);
+    rt.frame(1.0 / 60.0);
+    assert!(contains(&rt, "item-2"));
+    assert!(!contains(&rt, "item-1"));
+}
+
 fn run_child_case(case: &str) {
     assert!(
         !layer_effects_registered(),
@@ -639,6 +745,8 @@ fn run_child_case(case: &str) {
     match case {
         "flat" => run_flat_case(),
         "optional_builders" => run_optional_builders_case(),
+        "late_keymap" => run_late_keymap_case(),
+        "late_handlers" => run_late_handlers_case(),
         "effect_backdrop" => run_effect_case(case, |e| e.effect_backdrop(true)),
         "effect_bleed" => run_effect_case(case, |e| e.effect_bleed(4.0)),
         "effect_backdrop_bounded" => run_effect_case(case, |e| e.effect_backdrop_bounded(true)),
@@ -686,6 +794,8 @@ fn layer_effects_hook_isolation_matrix() {
     let scenario_cases = [
         "flat",
         "optional_builders",
+        "late_keymap",
+        "late_handlers",
         "effect_backdrop",
         "effect_bleed",
         "effect_backdrop_bounded",

@@ -479,6 +479,7 @@ impl El {
     /// Calling `.portal(...)` multiple times on the same element mounts each overlay in
     /// declaration order (for example, a dismiss scrim followed by a popover surface).
     pub fn portal(mut self, target: impl Into<OverlayTarget>, content: El) -> Self {
+        crate::el::used::mark_portal();
         note_portal_seen();
         self.flags.set(crate::el::ElFlags::HAS_PORTAL, true);
         self.cold_mut().portal_mut().portals.push(PortalEntry {

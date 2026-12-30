@@ -390,6 +390,7 @@ impl RuntimeCore {
         act: KeymapAction,
         one: &mut Tx,
     ) -> bool {
+        if !KeymapRuntime::used() { return false; }
         match act {
             KeymapAction::Replay { keys, exact_len, scope, first_tried } => {
                 self.run_keymap_replay(app, keys, exact_len, scope, first_tried, one)

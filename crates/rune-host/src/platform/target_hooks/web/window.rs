@@ -27,6 +27,7 @@ impl PendingInCanvasWindow {
         handle: Option<WindowHandle>,
         secondary: bool,
     ) -> Self {
+        super::mark_in_canvas();
         let WindowSpec { mut app, options, key, on_created } = spec;
         app.window_options.copy_runtime_overrides(&options);
         let win = WindowState::new(WindowInit {

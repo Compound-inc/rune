@@ -66,6 +66,7 @@ pub use rune_present::timing::presented::PresentedOutcome;
 
 impl AfterPresentedRequest {
     #[doc(hidden)] pub fn new(callback: AfterPresentedFn) -> Self {
+        crate::el::used::mark_after_presented();
         Self { callback: Rc::new(Cell::new(Some(callback))) }
     }
 

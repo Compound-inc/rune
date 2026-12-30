@@ -109,6 +109,7 @@ impl El {
     #[cfg_attr(any(debug_assertions, not(target_arch = "wasm32")), track_caller)]
     pub fn virtual_items(mut self, source: Rc<dyn VirtualItems>) -> Self {
         crate::el::used::mark_virtual();
+        crate::el::used::mark_virtual_items();
         assert!(
             self.children.is_empty(),
             "`.virtual_items(..)` builds its own items; it takes no children"

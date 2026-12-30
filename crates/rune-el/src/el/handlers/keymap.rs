@@ -106,10 +106,17 @@ impl fmt::Debug for ActionHandler {
 /// Cold per-element keymap data (`El::key_context*` and `El::on_action*`), boxed inside
 /// `Cold<Handlers>` so elements without either pay one pointer inside `Handlers` and zero bytes
 /// on `El` itself.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 #[doc(hidden)] pub struct KeymapElSpec {
     pub context: KeyContext,
     pub actions: Vec<ActionEntry>,
+}
+
+impl Default for KeymapElSpec {
+    fn default() -> Self {
+        crate::el::used::mark_keymap();
+        Self { context: KeyContext::new(), actions: Vec::new() }
+    }
 }
 
 impl KeymapElSpec {
