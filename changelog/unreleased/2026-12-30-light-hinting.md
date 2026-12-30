@@ -1,1 +1,1 @@
-- `El::light_hinting()` fits straight text to the vertical pixel grid without changing line breaks, glyph advances, or other labels. It applies to unhinted faces under native `WindfoilChromium` with the `autohint` feature.
+- `El::light_hinting()` fits straight text in unhinted faces to the vertical pixel grid under `WindfoilChromium`, preserving glyph advances and line breaks. Enable `light-hinting` for browser Wasm or native builds. Native `autohint` also provides it. The hint cache shares one fit per face, size and variation.

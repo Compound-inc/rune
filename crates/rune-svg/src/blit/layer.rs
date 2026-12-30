@@ -95,7 +95,7 @@ pub(super) fn compute_layer_rect(
         .checked_add(rh_i)
         .ok_or_else(|| SvgError::new("SVG layer bounds are out of range"))?;
 
-    // Expand slightly for filter blur/offset margin within parent bounds.
+    // Explicit SVG regions already include their filter margin.
     let (fx0, fy0, fx1, fy1) = if let Some(fp) = filter {
         if let Some(reg) = fp.region_user {
             let rb = transform_rect_aabb(concat_tf(root_tf, fp.owner_ctm), reg);
@@ -110,7 +110,19 @@ pub(super) fn compute_layer_rect(
                 (x0, y0, x1, y1)
             }
         } else {
-            (x0.saturating_sub(16), y0.saturating_sub(16), x1.saturating_add(16), y1.saturating_add(16))
+            // Preserve the existing guard band for small filters and the oversized-layer
+            // check below. Extra reach past the parent cannot affect the composite.
+            let [l, t, r, b] = fp.css_outsets(root_tf);
+            let [px, py] = parent_origin;
+            // Rounding the width alone misses the last pixel for fractional origins.
+            let right = (dev_b[2].ceil() as i32).saturating_add(r);
+            let bottom = (dev_b[3].ceil() as i32).saturating_add(b);
+            (
+                x0.saturating_sub(16).min(x0.saturating_sub(l).max(px)),
+                y0.saturating_sub(16).min(y0.saturating_sub(t).max(py)),
+                x1.saturating_add(16).max(right.min(px + wi)),
+                y1.saturating_add(16).max(bottom.min(py + hi)),
+            )
         }
     } else {
         (x0, y0, x1, y1)

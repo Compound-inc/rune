@@ -12,6 +12,8 @@ default = ["autohint", "tt-hinting", "aat"]
 # compiled out on browser `wasm32-unknown-unknown`, where Rune's outline policy never selects
 # autohinting, falling back to unhinted scaled outlines.
 autohint = []
+# Measure vertical alignment zones without enabling the stem fitter or TrueType interpreter.
+hint-metrics = []
 # TrueType v40 bytecode hinting interpreter (`fpgm`, `prep`, `cvt `, `cvar`, and glyph programs).
 # Off, `HintInstance` and `outline_glyph_hinted` retain their public API and emit scaled unhinted
 # outlines (or light autohinting when active and requested).

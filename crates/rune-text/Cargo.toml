@@ -92,6 +92,7 @@ aat = ["text-full", "rune-font?/aat"]
 # compiled out on browser `wasm32-unknown-unknown`, where Rune's outline policy never selects it.
 # Enabled by `default` only (not implied by `text-full` or `web-browser`).
 autohint = ["text-full", "rune-font?/autohint"]
+light-hinting = ["text-full", "rune-text-raster/light-hinting"]
 # TrueType v40 bytecode hinting interpreter (`rune-font/tt-hinting`). Enabled by `default` only
 # (not implied by `text-full` or `web-browser`); omit under `default-features = false` to emit
 # scaled unhinted outlines instead.

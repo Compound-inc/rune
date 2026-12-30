@@ -13,6 +13,10 @@
 #[doc(hidden)]
 pub const HAS_AUTOHINT: bool = cfg!(all(feature = "autohint", not(all(target_arch = "wasm32", target_os = "unknown"))));
 
+/// Whether explicitly marked labels can use measured vertical alignment zones.
+#[doc(hidden)]
+pub const HAS_LIGHT_HINTING: bool = HAS_AUTOHINT || cfg!(feature = "light-hinting");
+
 #[cfg(feature = "text-full")]
 use {
     fonts::collection::{FamilyId, FontCollection as Collection},

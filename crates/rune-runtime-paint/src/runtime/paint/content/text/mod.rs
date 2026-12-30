@@ -280,7 +280,7 @@ impl PaintLeafTextInner for RuntimeCore {
                 {
                     self.paint.text_rows.insert(n.id, (leaf.rows.start, leaf.rows.end));
                 }
-                rune_text::HAS_AUTOHINT && spec.cold.get().is_some_and(|c| c.light_hinting())
+                rune_text::HAS_LIGHT_HINTING && spec.cold.get().is_some_and(|c| c.light_hinting())
             };
             let deco = self.prepare_text_decorations(&leaf, &link_fx, opening.is_some());
             if let Some(base) = deco && opening.is_none() {

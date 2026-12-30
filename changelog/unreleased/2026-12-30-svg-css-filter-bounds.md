@@ -1,0 +1,1 @@
+- SVG icons keep the full blur and shadow at high display scales, including when several CSS filters are applied in sequence.

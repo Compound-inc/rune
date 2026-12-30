@@ -791,6 +791,8 @@ pub(crate) use exec::render_compiled;
 #[cfg(test)]
 mod blit_fast_tests;
 #[cfg(all(test, feature = "svg"))]
+mod layer_tests;
+#[cfg(all(test, feature = "svg"))]
 mod scratch_tests;
 #[cfg(all(test, feature = "svg"))]
 mod tests;

@@ -12,7 +12,7 @@ mod diagram;
 pub mod fill;
 #[doc(hidden)]
 pub mod lanes;
-#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[cfg(any(feature = "light-hinting", not(all(target_arch = "wasm32", target_os = "unknown"))))]
 mod light;
 mod path;
 #[doc(hidden)]
@@ -429,12 +429,18 @@ impl HinterKey {
     }
 }
 
+enum Hinter {
+    Instance(HintInstance),
+    #[cfg(any(feature = "light-hinting", not(all(target_arch = "wasm32", target_os = "unknown"))))]
+    Light(Option<light::Grid>),
+}
+
 rune_core::tls::thread_local! {
     /// The hinting instances this thread made last, the latest used at the end. Making one runs
     /// the font's own set-up programs (`fpgm`, then `prep` at the size), which for the built-in
     /// Inter took as long as a dozen glyphs' outlines; a glyph only reads it, so every glyph of a
     /// face at one size draws with the same one.
-    static HINTERS: std::cell::RefCell<Vec<(HinterKey, HintInstance)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static HINTERS: std::cell::RefCell<Vec<(HinterKey, Hinter)>> = const { std::cell::RefCell::new(Vec::new()) };
     static EXTRACT_SCRATCH: std::cell::RefCell<ExtractScratch> = std::cell::RefCell::new(ExtractScratch::new());
     /// How many hinting instances this thread has made.
     #[cfg(any(test, feature = "test-hooks"))]
@@ -512,14 +518,22 @@ fn hinted_into(
         return None;
     }
     let gid = GlyphId::new(glyph);
-    let Some(mode) = hinting_options(kind, font, has_glyf) else {
+    let mode = hinting_options(kind, font, has_glyf);
+    let light = kind == HintKind::Light
+        && cfg!(any(feature = "light-hinting", not(all(target_arch = "wasm32", target_os = "unknown"))));
+    if light || mode.is_none() {
         let upem = font.head().ok()?.units_per_em;
+        if upem == 0 || !ppem.is_finite() || ppem <= 0.0 {
+            return None;
+        }
         location.clear();
         location.extend(coords.iter().map(|&c| F2Dot14::from_raw(c)));
         let mut pen = Pen(commands);
         font.outline_glyph_scaled(gid, location, ppem / f32::from(upem), glyph_scratch, &mut pen).ok()?;
-        return Some(());
-    };
+        if !light {
+            return Some(());
+        }
+    }
     let ppem_bits = ppem.to_bits();
     HINTERS.with_borrow_mut(|kept| {
         // Hit first: compare in place; only a miss copies `coords` into a new key.
@@ -536,9 +550,15 @@ fn hinted_into(
                     kind,
                     coords: coords.into(),
                 };
-                location.clear();
-                location.extend(coords.iter().map(|&c| F2Dot14::from_raw(c)));
-                let instance = HintInstance::new(font, ppem, location, mode).ok()?;
+                let instance = match kind {
+                    #[cfg(any(feature = "light-hinting", not(all(target_arch = "wasm32", target_os = "unknown"))))]
+                    HintKind::Light => Hinter::Light(light::Grid::measure(font, ppem, location)),
+                    _ => {
+                        location.clear();
+                        location.extend(coords.iter().map(|&c| F2Dot14::from_raw(c)));
+                        Hinter::Instance(HintInstance::new(font, ppem, location, mode?).ok()?)
+                    }
+                };
                 #[cfg(any(test, feature = "test-hooks"))]
                 HINTERS_MADE.set(HINTERS_MADE.get() + 1);
                 if kept.len() == HINTERS_KEPT {
@@ -553,18 +573,17 @@ fn hinted_into(
         // The one in use goes last, so the one dropped for a new face or size is the stalest.
         let last = kept.len() - 1;
         kept[at..].rotate_left(1);
-        let mut pen = Pen(commands);
-        let instance = &kept[last].1;
-        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-        if kind == HintKind::Light {
-            let scale = ppem / f32::from(instance.units_per_em());
-            font.outline_glyph_scaled(gid, instance.coords(), scale, glyph_scratch, &mut pen).ok()?;
-            if let Some(grid) = instance.autohint_metrics().and_then(light::Grid::new) {
-                grid.fit(commands);
+        match &kept[last].1 {
+            Hinter::Instance(instance) => {
+                outline_glyph_hinted(font, instance, gid, glyph_scratch, &mut Pen(commands)).ok()?;
             }
-            return Some(());
+            #[cfg(any(feature = "light-hinting", not(all(target_arch = "wasm32", target_os = "unknown"))))]
+            Hinter::Light(grid) => {
+                if let Some(grid) = grid {
+                    grid.fit(commands);
+                }
+            }
         }
-        outline_glyph_hinted(font, instance, gid, glyph_scratch, &mut pen).ok()?;
         Some(())
     })
 }

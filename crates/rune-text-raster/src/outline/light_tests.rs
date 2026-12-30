@@ -1,8 +1,7 @@
-#[cfg(feature = "autohint")]
+#[cfg(any(feature = "autohint", feature = "light-hinting"))]
 use super::super::{HintKind, Pen, hinted};
-use super::{Grid, fit_overshoot};
-use rune_font::AutoHintMetrics;
-#[cfg(feature = "autohint")]
+use super::{AutoHintMetrics, Grid, fit_overshoot};
+#[cfg(any(feature = "autohint", feature = "light-hinting"))]
 use rune_font::{FontRef, GlyphScratch};
 use rune_svg::Command;
 
@@ -16,7 +15,7 @@ fn missing_zones_and_unusable_sizes_leave_design_outlines_alone() {
     assert_eq!(fit_overshoot(1.), 1.);
 }
 
-#[cfg(feature = "autohint")]
+#[cfg(any(feature = "autohint", feature = "light-hinting"))]
 #[test]
 fn fitted_outlines_preserve_x_and_reach_integer_cap_heights() {
     let font = FontRef::from_data(include_bytes!(
@@ -57,6 +56,39 @@ fn fitted_outlines_preserve_x_and_reach_integer_cap_heights() {
             hinted(&font, 0x2050, 0, &[], gid.to_u16(), ppem, HintKind::Light).unwrap()
         );
     }
+}
+
+#[cfg(any(feature = "autohint", feature = "light-hinting"))]
+#[test]
+fn light_grids_are_shared_across_glyphs_and_released_on_rest() {
+    use super::super::{HINTERS_KEPT, HINTERS_MADE, hinters_len_for_test, trim_thread_scratch};
+
+    let font = FontRef::from_data(include_bytes!(
+        "../../../rune-text-fonts/assets/web/Inter-Regular.ttf"
+    ))
+    .unwrap();
+    let glyph = |ch, size, coords: &[i16]| {
+        let gid = font.cmap().unwrap().map(ch).unwrap();
+        hinted(&font, 0x2051, 0, coords, gid.to_u16(), size, HintKind::Light).unwrap();
+    };
+    trim_thread_scratch(true);
+    let start = HINTERS_MADE.get();
+    glyph('A', 16., &[]);
+    glyph('H', 16., &[]);
+    assert_eq!(HINTERS_MADE.get() - start, 1);
+    glyph('A', 16., &[8192]);
+    glyph('A', 16.5, &[]);
+    trim_thread_scratch(false);
+    glyph('H', 16., &[]);
+    assert_eq!(HINTERS_MADE.get() - start, 3);
+    for n in 0..HINTERS_KEPT {
+        glyph('H', 24. + n as f32, &[]);
+    }
+    assert_eq!(hinters_len_for_test(), HINTERS_KEPT);
+    glyph('A', 16., &[]);
+    assert_eq!(HINTERS_MADE.get() - start, HINTERS_KEPT + 4);
+    trim_thread_scratch(true);
+    assert_eq!(hinters_len_for_test(), 0);
 }
 
 #[test]

@@ -182,21 +182,48 @@ pub(crate) struct FilterExecState<'a> {
     plane_bytes: u64,
 }
 
-impl<'a> FilterExecState<'a> {
-    pub(crate) fn new(
-        source_graphic: Pixmap, plan: &'a FilterPlan, layer_tf: Transform, vp: [f32; 2],
-    ) -> Self {
-        let combined = concat_tf(layer_tf, plan.owner_ctm);
+impl FilterPlan {
+    fn unit_scale(&self, layer_tf: Transform) -> (f32, f32) {
+        let combined = concat_tf(layer_tf, self.owner_ctm);
         let sx = f64::from(combined.xx).hypot(f64::from(combined.xy));
         let sy = f64::from(combined.yx).hypot(f64::from(combined.yy));
-        let (raw_ux, raw_uy) = match (plan.primitive_units, plan.owner_bbox) {
+        let (raw_ux, raw_uy) = match (self.primitive_units, self.owner_bbox) {
             (Units::ObjectBoundingBox, Some(b)) => (
                 sx * (f64::from(b[2]) - f64::from(b[0])).max(0.0),
                 sy * (f64::from(b[3]) - f64::from(b[1])).max(0.0),
             ),
             _ => (sx, sy),
         };
-        let (unit_sx, unit_sy) = (sanitize_unit_scale(raw_ux), sanitize_unit_scale(raw_uy));
+        (sanitize_unit_scale(raw_ux), sanitize_unit_scale(raw_uy))
+    }
+
+    // Each CSS function consumes the previous output. A shadow keeps its source, so
+    // its offset can extend one edge without pulling the opposite edge inward.
+    pub(crate) fn css_outsets(&self, root_tf: Transform) -> [i32; 4] {
+        let (sx, sy) = self.unit_scale(root_tf);
+        let mut edges = [0_i32; 4];
+        for prim in &self.prims {
+            let (dx, dy, bx, by) = match prim.kind {
+                FilterPrimKind::DropShadow { dx, dy, std_x, std_y, .. } => (dx, dy, std_x, std_y),
+                FilterPrimKind::GaussianBlur { std_x, std_y, .. } => (0.0, 0.0, std_x, std_y),
+                _ => continue,
+            };
+            for (i, delta, sigma, scale) in [(0, dx, bx, sx), (1, dy, by, sy)] {
+                let reach = blur::blur_reach(scale_blur(sigma, scale));
+                let offset = scale_offset(delta, scale).round() as i32;
+                edges[i] = edges[i].saturating_add(reach.saturating_sub(offset).max(0));
+                edges[i + 2] = edges[i + 2].saturating_add(reach.saturating_add(offset).max(0));
+            }
+        }
+        edges
+    }
+}
+
+impl<'a> FilterExecState<'a> {
+    pub(crate) fn new(
+        source_graphic: Pixmap, plan: &'a FilterPlan, layer_tf: Transform, vp: [f32; 2],
+    ) -> Self {
+        let (unit_sx, unit_sy) = plan.unit_scale(layer_tf);
         let plane_bytes = source_graphic.data().len() as u64;
         Self {
             plan, prim_idx: 0, layer_tf, vp, unit_sx, unit_sy, source_graphic,

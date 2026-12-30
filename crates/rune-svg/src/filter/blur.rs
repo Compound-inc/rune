@@ -390,6 +390,11 @@ fn box_diameter(std_dev: f32) -> usize {
     }
 }
 
+pub(super) fn blur_reach(std_dev: f32) -> i32 {
+    let (first, _, second, _, third, _) = box_radii(box_diameter(std_dev));
+    (first + second + third) as i32
+}
+
 #[inline]
 fn box_radii(d: usize) -> (usize, usize, usize, usize, usize, usize) {
     if d <= 1 {

@@ -1,6 +1,10 @@
 //! Vertical light fitting for faces with measured baseline, x-height and cap overshoots.
 
+#[cfg(not(feature = "light-hinting"))]
 use rune_font::AutoHintMetrics;
+#[cfg(feature = "light-hinting")]
+use rune_font::hint::LightMetrics as AutoHintMetrics;
+use rune_font::{F2Dot14, FontRef};
 use rune_svg::Command;
 
 pub(super) struct Grid {
@@ -42,6 +46,10 @@ fn each_y(path: &mut [Command], mut f: impl FnMut(&mut f32)) {
 }
 
 impl Grid {
+    pub(super) fn measure(font: &FontRef<'_>, ppem: f32, coords: &[F2Dot14]) -> Option<Self> {
+        Self::new(&AutoHintMetrics::from_font(font, ppem, coords))
+    }
+
     pub(super) fn new(metrics: &AutoHintMetrics) -> Option<Self> {
         let [desc, base, x, cap, ..] = metrics.blue_zones() else {
             return None;

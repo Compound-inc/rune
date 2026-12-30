@@ -7,8 +7,11 @@
 
 #[cfg(all(feature = "autohint", not(all(target_arch = "wasm32", target_os = "unknown"))))]
 mod autohint;
-#[cfg(all(feature = "autohint", not(all(target_arch = "wasm32", target_os = "unknown"))))]
+#[cfg(any(feature = "hint-metrics", all(feature = "autohint", not(all(target_arch = "wasm32", target_os = "unknown")))))]
 mod blues;
+#[cfg(feature = "hint-metrics")]
+#[doc(hidden)]
+pub use blues::AutoHintMetrics as LightMetrics;
 #[cfg(feature = "tt-hinting")]
 mod composite;
 #[cfg(feature = "tt-hinting")]

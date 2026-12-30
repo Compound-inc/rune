@@ -503,8 +503,8 @@ impl El {
             t.cold.advance_in = Some((run.clone(), at));
         };
         /// Fit unhinted glyphs to the vertical pixel grid without changing advances or
-        /// line breaks. Applies to straight text with `WindfoilChromium` smoothing and the
-        /// `autohint` feature on native targets. Other smoothing modes stay as requested.
+        /// line breaks. Applies to straight text with `WindfoilChromium` smoothing and
+        /// the `light-hinting` feature or native `autohint`. Other smoothing modes stay as requested.
         [text(t)] light_hinting() => t.cold.enable_light_hinting();
     }
 

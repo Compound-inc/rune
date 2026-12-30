@@ -103,6 +103,8 @@ aat = ["text-full", "rune-text/aat"]
 # compiled out on browser `wasm32-unknown-unknown`, where Rune's outline policy never selects it.
 # Enabled by `default` only (not implied by `text-full` or `web-browser`).
 autohint = ["text-full", "rune-text/autohint"]
+# Fit marked labels to the vertical pixel grid, including on browser Wasm.
+light-hinting = ["text-full", "rune-text/light-hinting"]
 # TrueType v40 bytecode hinting interpreter (`rune-font/tt-hinting`). Enabled by `default` only
 # (not implied by `text-full` or `web-browser`); omit under `default-features = false` (for
 # example on lean HiDPI web builds) to emit scaled unhinted outlines instead.
