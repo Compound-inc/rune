@@ -471,9 +471,9 @@ fn web_html_templates_and_handler_allow_pinch_zoom_and_expose_wcag_landmarks() {
     assert!(components.contains("<main id=\"status\" aria-live=\"polite\">"));
 
     let handler = include_str!("../web/handler.rs");
-    assert!(handler.contains("self.borrowed.style_document_canvas(&canvas, app.title);"));
+    assert!(handler.contains("self.borrowed.style_document_canvas(&canvas, &app.title);"));
     assert!(handler.contains("page::style_overlay_canvas(&canvas);"));
-    assert!(handler.contains("self.borrowed.style_fullscreen_canvas(&canvas, app.title);"));
+    assert!(handler.contains("self.borrowed.style_fullscreen_canvas(&canvas, &app.title);"));
 
     let page = include_str!("../web/page.rs");
     let extract_const = |name: &str| {

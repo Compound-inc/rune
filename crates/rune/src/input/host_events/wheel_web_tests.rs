@@ -773,10 +773,19 @@ fn web_truncation_boundary_and_adversarial_continuous_deltas_never_ease() {
             (scroll_offset(&rt, "board").0 - f64::from(dy)).abs() < 1e-2,
             "rejected event must scroll 1:1 immediately for dy={dy}, wdy={wdy}, scale={scale}, mac={is_mac}",
         );
-        assert!(
-            !rt.frame(DT),
-            "rejected event must schedule zero WheelEase frames for dy={dy}, wdy={wdy}, scale={scale}, mac={is_mac}",
-        );
+        // A fractional offset can settle the paint grid. It must never animate the scroll offset.
+        use crate::runtime::paint::pixel_snap::rigid::{RIGID_EPS, RIGID_SETTLE};
+        let landed = scroll_offset(&rt, "board");
+        let px = dy * scale;
+        let fractional = (px - px.round()).abs() > RIGID_EPS;
+        let last = if fractional { (RIGID_SETTLE / DT).ceil() as usize + 1 } else { 0 };
+        for frame in 0..=last {
+            assert!(!rt.core().scroll.has_active_wheel_ease(), "precision input started WheelEase for {dy} at {scale}");
+            let more = rt.frame(DT);
+            assert_eq!(scroll_offset(&rt, "board"), landed);
+            if !more { break; }
+            assert!(frame < last, "precision input kept requesting frames for {dy} at {scale}");
+        }
 
         let mut strip_rt = Runtime::new((), standalone_strip_view, (300.0, 100.0), Env::new(true, scale));
         strip_rt.frame(0.0);
