@@ -221,8 +221,9 @@ fn pull_video_surface_stays_gated_for_idle_skip_and_loop_step() {
             .child(el().key("clip").size(80.0, 60.0).video(p, SurfaceFit::Fit))
     }
 
+    let clip = Player::file("missing.mp4");
     let mut rt = Runtime::new(
-        Player::file("missing.mp4"),
+        clip.clone(),
         video_view,
         (200.0, 100.0),
         Env::new(true, 1.0),
@@ -260,8 +261,10 @@ fn pull_video_surface_stays_gated_for_idle_skip_and_loop_step() {
             )
     }
 
+    // A fresh display-clock player can fail asynchronously between frames and queue a commit.
+    assert!(matches!(clip.state(), crate::PlayerState::Failed(_)));
     let mut spin_rt = Runtime::new(
-        Player::file("missing.mp4"),
+        clip,
         video_spinner_view,
         (200.0, 100.0),
         Env::new(true, 1.0),
@@ -273,6 +276,7 @@ fn pull_video_surface_stays_gated_for_idle_skip_and_loop_step() {
     if spin_rt.core().needs_commit() {
         spin_rt.frame(1.0 / 60.0);
     }
+    assert!(!spin_rt.core().stale());
     assert!(spin_rt.core().has_pull_video_surface());
     let err = spin_rt
         .core_mut()
