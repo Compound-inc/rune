@@ -220,6 +220,7 @@ impl std::ops::DerefMut for MeasureTree<'_> {
     /// This commit is a live-only check's: virtual lists keep the rows they mount now.
     #[cfg_attr(not(any(feature = "virtual-list", any(test, feature = "test-helpers"))), allow(dead_code))]
     #[doc(hidden)] pub hold_windows: bool,
+    #[doc(hidden)] pub idle_fill_waiting: bool,
     /// Windows picked for lists in a memo that `keeps_windows` then expanded, by list path.
     #[doc(hidden)] pub windowed: HashMap<String, measure::Window>,
     /// Lists kept with their memo this pass, and which of their mounted rows mount quietly.

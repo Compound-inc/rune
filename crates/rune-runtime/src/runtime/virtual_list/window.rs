@@ -524,16 +524,7 @@ impl RuntimeCore {
             return true;
         }
         let (offset, pinned) = self.tree.virtual_window_offset(self.tree.geom(&self.commit.layout), &self.scroll.scrolls, &self.motion, path, v);
-        if !v.needs_window(offset, pinned) {
-            return false;
-        }
-        if self.commit.virtual_fill.is_idle_waiting_before(self.clock)
-            && !v.needs_mounted_window(offset, pinned)
-            && v.idle_overscan_covered(offset, pinned)
-        {
-            return false;
-        }
-        true
+        v.needs_window_now(offset, pinned, self.commit.virtual_fill.is_idle_waiting_before(self.clock))
     }
 
     /// Whether any live virtual list still holds an unhydrated Frame-0 prefix key subset.

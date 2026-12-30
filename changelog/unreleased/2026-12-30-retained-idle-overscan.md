@@ -1,0 +1,1 @@
+- A retained region can update while a nearby virtual list waits to load offscreen rows. Layout still refreshes the list immediately if the viewport or its immediate overscan needs more rows.

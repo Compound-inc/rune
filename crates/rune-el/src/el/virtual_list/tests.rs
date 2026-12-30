@@ -296,6 +296,23 @@ fn non_sole_virtual_list_without_tail_never_passes_and_clamps_stale_offset() {
 }
 
 #[test]
+fn idle_fill_only_defers_rows_beyond_the_immediate_window() {
+    let mut v = VirtualList { viewport: 200.0, indexed: true, ..Default::default() };
+    v.set_estimate(20.0);
+    v.set_keys((0..500).map(|i| format!("r{i}")).collect(), 0, None);
+    let offset = 4_000.0;
+    v.place(195..215);
+    v.overscan_fill = OverscanFill::Deferred { pinned: false };
+
+    assert!(!v.needs_window_now(offset, false, true));
+    assert!(v.needs_window_now(offset, false, false));
+    assert!(v.needs_window_now(offset, true, true));
+    assert!(v.needs_window_now(offset + 20.0, false, true));
+    v.set_overscan(Some((1.0, 0.75)));
+    assert!(v.needs_window_now(offset, false, true), "a custom edge takes priority over idle fill");
+}
+
+#[test]
 fn pinned_needs_mounted_window_triggers_on_empty_passed_or_underfilled_ranges() {
     let mut v = VirtualList { viewport: 200.0, indexed: true, ..Default::default() };
     v.set_estimate(20.0);

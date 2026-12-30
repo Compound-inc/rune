@@ -67,6 +67,7 @@ macro_rules! measurement {
             defaults: $core.commit.defaults.clone(),
             titlebar: $core.titlebar_set(),
             commits: $core.commit.commits,
+            idle_fill_waiting: $core.commit.virtual_fill.is_idle_waiting_before($core.clock),
             clock: $core.clock, live_clock: &$core.frame.live_clock, splice_undo: None, windowed_pass: false, parked_scroll_seed: None, no_above_or_span_y: false, rehydrated_layout: false,
             $($rest)*
         }

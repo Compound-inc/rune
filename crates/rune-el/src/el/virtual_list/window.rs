@@ -246,9 +246,16 @@ impl VirtualList {
     }
 
     pub fn needs_window(&self, offset: f64, pinned: bool) -> bool {
-        let rows = self.row_count();
-        if rows == 0 { return false; }
-        if self.viewport > 0.0 && self.has_deferred_overscan_fill() {
+        self.needs_window_now(offset, pinned, false)
+    }
+
+    /// An idle fill may defer offscreen rows, never a moved edge or an uncovered viewport.
+    #[inline]
+    #[doc(hidden)] pub fn needs_window_now(&self, offset: f64, pinned: bool, idle_waiting: bool) -> bool {
+        if self.row_count() == 0 { return false; }
+        if self.viewport > 0.0 && self.has_deferred_overscan_fill()
+            && (!idle_waiting || !self.idle_overscan_covered(offset, pinned))
+        {
             return true;
         }
         self.needs_mounted_window(offset, pinned)
