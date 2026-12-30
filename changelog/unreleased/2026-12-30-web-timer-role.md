@@ -1,0 +1,1 @@
+- Web accessibility preserves the `timer` role on countdowns and clocks. Screen readers can identify a timer without announcing every tick.

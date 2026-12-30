@@ -192,7 +192,7 @@ pub(super) const ROLES_DATA: [RoleSpec; ROLES_LEN] = [
     RoleSpec::role("cell", Role::Cell).aria_container(),
     RoleSpec::role("rowheader", Role::RowHeader).aria_container(),
     RoleSpec::role("menubar", Role::MenuBar).aria_container(),
-    RoleSpec::role("timer", Role::Timer),
+    RoleSpec::role("timer", Role::Timer).live(LiveRegion::Off),
     RoleSpec::role("meter", Role::Meter),
     RoleSpec::role("description-list", Role::DescriptionList).container("dl"),
     RoleSpec::role("term", Role::Term).container("dt"),

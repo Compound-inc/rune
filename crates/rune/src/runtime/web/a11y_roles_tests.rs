@@ -222,6 +222,7 @@ fn status_alert_and_live_regions_preserve_role_politeness_and_skip_unchanged_rep
             .child(crate::text("Muted alert").key("muted-alert").role("alert").live_region(crate::LiveRegion::Off))
             .child(crate::text("Field error").key("field-err").live_region(crate::LiveRegion::Assertive))
             .child(crate::text("Activity log").key("log-line").role("log"))
+            .child(crate::text("1:30").key("countdown").role("timer"))
             .child(crate::row().key("inline-row").gap(4.0)
                 .child(crate::text("State:").key("prefix"))
                 .child(crate::text("Ready").key("inline-status").role("status")))
@@ -274,6 +275,10 @@ fn status_alert_and_live_regions_preserve_role_politeness_and_skip_unchanged_rep
     let log_line = by_key(&items, "log-line");
     assert_eq!((&log_line["k"], log_line.get("o"), log_line.get("lv")),
         (&json!("text"), Some(&json!("log")), Some(&json!("polite"))));
+
+    let timer = by_key(&items, "countdown");
+    assert_eq!((&timer["k"], timer.get("o"), timer.get("lv"), &timer["t"]),
+        (&json!("text"), Some(&json!("timer")), Some(&json!("off")), &json!("1:30")));
 
     let prefix = by_key(&items, "prefix");
     assert_eq!(prefix["t"], json!("State:"));
