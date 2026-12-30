@@ -135,6 +135,7 @@ impl StrokeStyle {
     /// arrays containing any negative or non-finite entry, arrays with all-zero gap lengths, or
     /// arrays whose normalized length exceeds [`MAX_STROKE_DASH_ARRAY`] reset to a solid stroke.
     pub fn with_dash_array(mut self, dashes: impl AsRef<[f32]>) -> Self {
+        super::DASHES.mark();
         self.dash_array = normalize_dash_array(dashes.as_ref());
         self
     }
@@ -170,7 +171,9 @@ impl StrokeStyle {
 
     /// Whether this style carries an active dash pattern.
     #[inline]
-    pub fn is_dashed(&self) -> bool { !self.dash_array.is_empty() }
+    pub fn is_dashed(&self) -> bool {
+        !self.dash_array.is_empty() && super::DASHES.used()
+    }
 
     #[inline]
     pub(super) fn heap_bytes(&self) -> usize {

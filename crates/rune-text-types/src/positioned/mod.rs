@@ -16,6 +16,15 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+// A module without a PositionedText constructor can omit the selection and paint
+// machinery. Mark construction here so even direct users of TextExtra participate.
+static USED: rune_core::render_used::WebUse = rune_core::render_used::WebUse::new();
+
+#[inline]
+#[doc(hidden)] pub fn was_constructed() -> bool {
+    USED.used()
+}
+
 /// Maximum AccessKit characters per `Role::TextRun` chunk (`word_starts` stores `u8` indices).
 const A11Y_MAX_CHARS: usize = 255;
 
@@ -228,6 +237,7 @@ impl PositionedText {
     }
 
     fn new_inner(text: String, mut rects: Vec<[f32; 4]>) -> Self {
+        USED.mark();
         static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let text_slice = &text[..text.floor_char_boundary(text.len().min(u32::MAX as usize))];
 

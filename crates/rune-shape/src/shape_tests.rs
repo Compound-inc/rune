@@ -854,3 +854,21 @@ fn large_finite_and_non_finite_segments_never_overflow_dist_or_poison_drawn_alph
         assert!(!poisoned.ops.iter().any(|op| matches!(op, Op::Rect { .. })));
     }
 }
+
+#[test]
+fn optional_shapes_work_after_painting_with_solid_colours() {
+    let mut shape = Shape::new().rect([0.0, 0.0, 4.0, 4.0], Color::BLACK);
+    assert!(shape.gradients().is_empty());
+    let dash = StrokeStyle::new().with_dash_array([3.0, 4.0]);
+    assert!(dash.scaled(2.0).is_dashed());
+
+    let path = DiagramPathSpec::ellipse([4.0, 4.0], 2.0, 3.0);
+    assert!(DiagramPathSpec::used());
+    let gradient = Gradient::vertical(Color::BLACK, Color::WHITE);
+    shape = shape.fill_diagram_path(path, Color::WHITE)
+        .rect_gradient([0.0, 0.0, 8.0, 8.0], gradient.clone());
+    assert_eq!(shape.gradient(0), &gradient);
+    assert_eq!(shape.rotated(0.5, [4.0, 4.0]).gradients().len(), 1);
+    shape.clear();
+    assert!(shape.gradients().is_empty());
+}

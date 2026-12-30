@@ -155,6 +155,11 @@ struct DiagramPathInner {
 pub struct DiagramPathSpec(Arc<DiagramPathInner>);
 
 impl DiagramPathSpec {
+    #[inline(always)]
+    #[doc(hidden)] pub fn used() -> bool {
+        super::DIAGRAMS.used()
+    }
+
     pub(super) fn retained_bytes(&self) -> usize {
         std::mem::size_of::<DiagramPathInner>()
             .saturating_add(self.0.commands.capacity().saturating_mul(std::mem::size_of::<PathCommand>()))
@@ -202,6 +207,7 @@ fn hash_and_bound(commands: &[PathCommand]) -> (u64, Option<[f32; 4]>, bool) {
 impl DiagramPathSpec {
     /// Creates a new solid, antialiased, [`FillRule::NonZero`] path spec from raw `commands`.
     pub fn new(commands: Vec<PathCommand>) -> Self {
+        super::DIAGRAMS.mark();
         let (contour_hash, bounds, finite) = hash_and_bound(&commands);
         Self(Arc::new(DiagramPathInner {
             commands,

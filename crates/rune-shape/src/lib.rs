@@ -50,6 +50,11 @@ pub use svg_path::{SvgPathSink, parse_svg_path};
 pub use triangulate::{triangulate, triangulate_compound};
 
 use rune_core::color::Color;
+use rune_core::render_used::WebUse;
+
+static DIAGRAMS: WebUse = WebUse::new();
+static GRADIENTS: WebUse = WebUse::new();
+static DASHES: WebUse = WebUse::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
 pub enum LineCap {
@@ -206,6 +211,7 @@ impl Shape {
     #[doc(hidden)]
     #[inline]
     pub fn push_gradient(&mut self, gradient: Gradient) -> u32 {
+        GRADIENTS.mark();
         push_gradient_into(&mut self.gradients, gradient)
     }
 
@@ -213,14 +219,14 @@ impl Shape {
     #[doc(hidden)]
     #[inline]
     pub fn gradient(&self, idx: u32) -> &Gradient {
-        &self.gradients[idx as usize]
+        &self.gradients()[idx as usize]
     }
 
     /// Returns all [`Gradient`] payloads stored in this shape's side arena.
     #[doc(hidden)]
     #[inline]
     pub fn gradients(&self) -> &[Gradient] {
-        &self.gradients
+        if GRADIENTS.used() { &self.gradients } else { &[] }
     }
 
     /// An open polyline through `points`, `width` points wide, with round caps and joints.

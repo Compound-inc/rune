@@ -378,6 +378,7 @@ fn push_cold_op(
             false
         }
         Op::FillDiagram { spec, offset, color, budget } => {
+            if !crate::shape::DiagramPathSpec::used() { return false; }
             *unshiftable |= push_fill_diagram_cold(out, spec, *offset, *color, budget.as_deref(), ctx, outlines);
             false
         }

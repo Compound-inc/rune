@@ -1,0 +1,1 @@
+- Web builds with link-time optimisation can omit unused painters for dashed strokes, shape gradients and diagram paths. The first use of each builder enables its painter, including after the app has drawn solid shapes.

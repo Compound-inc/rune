@@ -284,7 +284,8 @@ impl TextSpec {
     /// The backing `PositionedText`, when this text was created with `rune::positioned_text`.
     #[inline(always)]
     #[doc(hidden)] pub fn positioned(&self) -> Option<&crate::text::PositionedText> {
-        self.cold.positioned.as_ref()
+        if !rune_text_types::positioned::was_constructed() { return None; }
+        self.cold.get()?.rare.get()?.extra.get()?.positioned.as_ref()
     }
 
     /// Whether this text's drawn bytes live directly in the sibling [`crate::el::InputSpec::edit`].
@@ -299,7 +300,7 @@ impl TextSpec {
     #[inline(always)]
     #[doc(hidden)] pub fn content_str(&self) -> &str {
         debug_assert!(!self.is_input_plain_content(), "INPUT_PLAIN_CONTENT TextSpec read without sibling InputSpec");
-        self.cold.positioned.as_ref().map_or(self.content.as_str(), crate::text::PositionedText::text)
+        self.positioned().map_or(self.content.as_str(), crate::text::PositionedText::text)
     }
 
     /// The text's content as UTF-8 bytes without re-validating inline [`TextStr`] storage:
@@ -424,19 +425,10 @@ impl TextSpec {
                 && crate::text::CaseSource::contains_hard_line_break_bytes(self.content.as_bytes()))
     }
 
-    #[inline(always)]
-    fn content_str_with_cold<'a>(&'a self, cold: Option<&'a TextCold>) -> &'a str {
-        debug_assert!(!self.is_input_plain_content(), "INPUT_PLAIN_CONTENT TextSpec read without sibling InputSpec");
-        cold.and_then(|c| c.rare.get())
-            .and_then(|r| r.extra.get())
-            .and_then(|e| e.positioned.as_ref())
-            .map_or(self.content.as_str(), crate::text::PositionedText::text)
-    }
-
     /// Borrowed read-only layout inputs for `rune-text`.
     #[doc(hidden)] pub fn as_text_input(&self, scale: f32, input: bool) -> crate::text::TextInput<'_> {
         let cold = self.cold.get();
-        let content = self.content_str_with_cold(cold);
+        let content = self.content_str();
         self.as_text_input_with_key_cold(content, self.shape_key_for(content, scale), input, cold)
     }
 
@@ -447,7 +439,7 @@ impl TextSpec {
         let content = if self.is_input_plain_content() && let Some(inp) = input {
             inp.edit.text.as_str()
         } else {
-            self.content_str_with_cold(cold)
+            self.content_str()
         };
         let shape_key = self.shape_key_with(input, content, scale);
         let mut out = self.as_text_input_with_key_cold(content, shape_key, input.is_some() && !single_line, cold);
@@ -801,6 +793,9 @@ fn edit_last_tuple(edit: &crate::edit::TextEdit) -> Option<(u64, u64, u64, u64, 
 fn edit_prev_tuple(edit: &crate::edit::TextEdit) -> Option<(u64, u64, u64, u64, u32, u32, u32)> {
     edit.prev_edit().map(last_edit_tuple)
 }
+
+#[cfg(test)]
+mod positioned_tests;
 
 #[cfg(test)]
 mod tests {

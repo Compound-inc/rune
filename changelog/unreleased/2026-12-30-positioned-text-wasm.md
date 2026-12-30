@@ -1,0 +1,1 @@
+- Let optimized WebAssembly builds omit selection, hit testing and paint code for positioned text when an app never constructs a `PositionedText`.

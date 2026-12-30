@@ -75,7 +75,7 @@ pub(super) fn expand_stroke_into_impl(
         }
 
         let mut clipped_any = false;
-        let dashed = if style.dash_array.is_empty() {
+        let dashed = if !style.is_dashed() {
             DashOutcome::Solid
         } else {
             let padded_clip =

@@ -11,6 +11,28 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering, fence};
 
+/// Web LTO can drop a painter whose only constructors never appear in the module.
+/// On native platforms plug-ins may construct the same values in a separate library.
+#[doc(hidden)]
+#[derive(Default)]
+pub struct WebUse(AtomicBool);
+
+impl WebUse {
+    #[must_use]
+    pub const fn new() -> Self { Self(AtomicBool::new(false)) }
+
+    #[inline]
+    pub fn mark(&self) {
+        if cfg!(any(target_arch = "wasm32", test)) { self.0.store(true, Ordering::Release); }
+    }
+
+    #[inline]
+    #[must_use]
+    pub fn used(&self) -> bool {
+        !cfg!(any(target_arch = "wasm32", test)) || self.0.load(Ordering::Acquire)
+    }
+}
+
 static LAYER_ISOLATION: AtomicBool = AtomicBool::new(false);
 static LAYER_EFFECTS: AtomicBool = AtomicBool::new(false);
 static EFFECT_WARM: AtomicBool = AtomicBool::new(false);
@@ -171,4 +193,20 @@ pub fn mark_wgsl_compiler() {
 #[must_use]
 pub fn wgsl_compiler_used() -> bool {
     WGSL_COMPILER.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WebUse;
+
+    #[test]
+    fn optional_painters_are_independent_and_stay_enabled() {
+        let first = WebUse::new();
+        let second = WebUse::default();
+        assert!(!first.used());
+        first.mark();
+        first.mark();
+        assert!(first.used());
+        assert!(!second.used());
+    }
 }
