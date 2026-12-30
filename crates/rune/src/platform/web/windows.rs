@@ -489,6 +489,7 @@ impl Running {
         event: &WindowEvent,
         window: &Arc<Window>,
         wheel_meta: Option<crate::input::host_events::WebWheelMeta>,
+        wheel_point: Option<(f32, f32)>,
     ) -> Option<bool> {
         if !self.in_canvas.manager.has_visible() && self.in_canvas.manager.focused_slot().is_none() {
             return None;
@@ -576,7 +577,7 @@ impl Running {
                     points,
                     wheel_meta,
                 );
-                let (redraw, used) = self.in_canvas.manager.mouse_wheel(wheel, self.input.document, self.input.fit_height)?;
+                let (redraw, used) = self.in_canvas.manager.mouse_wheel_at(wheel, self.input.document, self.input.fit_height, wheel_point)?;
                 if let Some(used) = used {
                     input::sync_wheel(&self.input.handle, used);
                 }
