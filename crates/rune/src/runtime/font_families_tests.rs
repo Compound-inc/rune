@@ -21,20 +21,8 @@ fn headless_runtimes_keep_async_system_fallbacks_disabled_and_deterministic() {
 
 #[test]
 fn live_runtime_async_system_fallbacks_wake_relayout_and_preserve_waker_on_replace() {
-    // Use a unique uncached family name rather than Han/CJK so process-wide Linux fontconfig
-    // script caches warmed by earlier tests in the same binary cannot turn Frame 0 into a
-    // synchronous cache hit and skip background worker dispatch.
-    let mut rt = Runtime::new(
-        (),
-        |_: &(), _| {
-            col().child(text("probe").font(crate::tok::TextStyle {
-                family: crate::tok::Family::Named("RuneUncachedAsyncWakerReplaceProbe"),
-                ..crate::tok::TextStyle::new(14.0, 400.0)
-            }))
-        },
-        (320.0, 120.0),
-        Env::new(true, 1.0),
-    );
+    let mut rt = Runtime::new((), |_: &(), _| col(), (320.0, 120.0), Env::new(true, 1.0));
+    rt.frame(0.0);
     let old_wakes = Arc::new(AtomicUsize::new(0));
     let ow = old_wakes.clone();
     rt.set_live_waker(Arc::new(move || {
@@ -50,8 +38,12 @@ fn live_runtime_async_system_fallbacks_wake_relayout_and_preserve_waker_on_repla
     }));
     assert!(rt.text.async_fallbacks_enabled());
 
-    // Frame 0: dispatches the uncached installed-family lookup off-thread without blocking.
-    rt.frame(0.0);
+    // A frame can consume a fast worker's wake before returning. Start the lookup between frames.
+    let probe = crate::tok::TextStyle {
+        family: crate::tok::Family::Named("RuneUncachedAsyncWakerReplaceProbe"),
+        ..crate::tok::TextStyle::new(14.0, 400.0)
+    };
+    rt.text.measure("probe", probe, 1.0);
     assert_eq!(old_wakes.load(Ordering::SeqCst), 0, "replaced waker must not fire");
 
     // Background worker finishes and wakes the live lane.
@@ -130,137 +122,92 @@ fn ready_async_fallbacks_block_resting_settle_and_notify_replaced_waker() {
     assert!(idle_after, "window settles cleanly once async fallbacks have been applied");
 }
 
+const LABEL_FAMILY: &str = "RuneDelayedLabel";
+
+fn label_fonts() -> crate::text::TextSystem {
+    use crate::text::{FontConfig, TextSystem};
+
+    let inter = include_bytes!("../../assets/Inter-Regular.ttf");
+    TextSystem::with_config(
+        FontConfig::new().fonts(&[inter]).families("Inter", "Inter").system_fonts(true),
+    )
+}
+
+fn deliver_label_font<S>(rt: &mut Runtime<S>) {
+    use crate::text::FontBlob;
+
+    let plex = include_bytes!("../../assets/IBMPlexMono-Regular.ttf");
+    assert!(!rt.text.async_fallbacks_ready());
+    rt.text.push_installed_family_for_test(
+        LABEL_FAMILY.into(), vec![("rune-delayed-label.ttf".into(), FontBlob::from_static(plex))],
+    );
+    assert!(rt.text.async_fallbacks_ready());
+}
+
 #[test]
 fn fallback_font_arrival_for_label_preserves_settled_multiline_text_input() {
     use std::rc::Rc;
 
-    use crate::text::{FontConfig, TextSystem, system_fonts_enabled};
+    use crate::text::{TextLayout, system_fonts_enabled};
+    use crate::tok::Family;
     use crate::{Cx, El, TextEdit, TextStyle, text_input};
 
     if !system_fonts_enabled() {
         return;
     }
 
-    struct State {
-        label: String,
-        edit: TextEdit,
-    }
-
-    fn view(s: &State, _: &mut Cx<State>) -> El {
+    fn view(edit: &TextEdit, _: &mut Cx<TextEdit>) -> El {
+        let style = TextStyle::new(14.0, 400.0);
         col()
             .size(320.0, 420.0)
             .gap(8.0)
-            .child(text(&s.label).key("label").font(TextStyle::new(14.0, 400.0)))
-            .child(
-                text_input(&s.edit, TextStyle::new(14.0, 400.0))
-                    .key("editor")
-                    .w(240.0),
-            )
+            .child(text("iiii").key("label").font(TextStyle { family: Family::Named(LABEL_FAMILY), ..style }))
+            .child(text_input(edit, style).key("editor").w(240.0))
     }
 
-    // 600 wrapping ASCII lines settle completely on Frame 0 with 0 waiting lines.
-    let doc: String = (0..600)
-        .map(|i| {
-            format!(
-                "Line {i:03}: unaffected wrapping prose inside a separate multiline editor note"
-            )
-        })
+    let doc = (0..600)
+        .map(|i| format!("Line {i:03}: unaffected wrapping prose inside a separate multiline editor note"))
         .collect::<Vec<_>>()
         .join("\n");
-    let ts = TextSystem::with_config(
-        FontConfig::new()
-            .families("Inter", "ui-monospace")
-            .system_fonts(true),
-    );
-    // Include PUA U+E000 in the initial label: `needs_no_font` skips any OS lookup on Frame 0
-    // while shaping a `.notdef` glyph so `has_unresolved_fallback` is deterministically armed
-    // even on hosts where a prewarmed synchronous CJK fallback hit fires immediately on Frame 1.
     let mut rt = Runtime::with_text(
-        State { label: "A\u{E000}".to_owned(), edit: TextEdit::new(&doc) },
-        view,
-        (320.0, 420.0),
-        Env::new(true, 1.0),
-        ts,
+        TextEdit::new(doc), view, (320.0, 420.0), Env::new(true, 1.0), label_fonts(),
     );
-    let (tx, rx) = mpsc::channel();
-    rt.set_live_waker(Arc::new(move || {
-        tx.send(()).ok();
-    }));
+    rt.set_live_waker(Arc::new(|| {}));
     rt.core_mut().enable_async_system_fallbacks();
-
+    rt.text.set_defer_async_fallbacks_for_test(true);
     rt.frame(0.0);
-    let pl0 = paragraph_layout_of(&rt, "editor");
-    assert_eq!(pl0.paragraphs.len(), 600);
-    assert!(!pl0.waiting(), "600-line wrapping editor must start settled with 0 waiting lines");
-    let ptrs0: Vec<usize> = pl0
-        .paragraphs
-        .iter()
-        .map(|p| Rc::as_ptr(&p.layout).addr())
-        .collect();
-    let epoch0 = rt.text.text_epoch();
-    let shaped_before_label = rt.text.shaped;
-    drop(pl0);
 
-    // Update only the separate label to "に" to trigger CJK fallback arrival.
-    rt.update(|s, _| s.label = "に".to_owned());
-    rt.frame(1.0 / 60.0);
-
-    if rt.text.text_epoch() == epoch0 {
-        rx.recv_timeout(Duration::from_secs(5))
-            .expect("async CJK fallback worker must wake the runtime");
-        assert!(
-            rt.text.async_fallbacks_ready(),
-            "arrived CJK fallback must be ready in the inbox before Frame 2"
-        );
-        let shaped_before_arrival = rt.text.shaped;
-        let (rebuilds_before, relayouts_before) = (rt.stats.rebuilds, rt.stats.relayouts);
-        rt.frame(2.0 / 60.0);
-        assert!(!rt.text.async_fallbacks_ready());
-        assert_eq!(
-            rt.stats.rebuilds, rebuilds_before,
-            "async fallback arrival must not run a full view rebuild"
-        );
-        assert_eq!(
-            rt.stats.relayouts,
-            relayouts_before + 1,
-            "async fallback arrival must commit via Relayout"
-        );
-        assert!(
-            rt.text.text_epoch() > epoch0,
-            "CJK fallback arrival must advance text_epoch"
-        );
-        let arrival_shapes = rt.text.shaped - shaped_before_arrival;
-        assert_eq!(
-            arrival_shapes, 1,
-            "fallback arrival frame must shape only the 1 label and 0 editor paragraphs"
-        );
-    } else {
-        // Prewarmed synchronous cache hit armed by Frame 0's unresolved glyph: run a follow-up
-        // frame so any `text_epoch_behind` relayout completes and verify only the label shaped.
-        rt.frame(2.0 / 60.0);
-        assert!(
-            rt.text.shaped - shaped_before_label <= 2,
-            "sync fallback arrival must not rebuild the 600-line editor; shaped {}",
-            rt.text.shaped - shaped_before_label
-        );
+    // Layout outside the viewport is lazy. Finish all 600 lines before testing reuse.
+    let core = rt.core_mut();
+    let idx = core.tree.find_slot(|n| n.named("editor")).expect("editor node");
+    let Some(TextLayout::Paragraphs(mut pl)) = core.tree.node_mut(idx).take_text_layout() else {
+        panic!("expected multiline layout");
+    };
+    if pl.waiting() {
+        core.text.fill_paragraphs_in_place(&mut pl, Duration::MAX, (0.0, f32::INFINITY), f32::INFINITY);
     }
-    assert!(
-        rt.text.text_epoch() > epoch0,
-        "fallback arrival must have advanced text_epoch (no vacuous pass)"
-    );
+    assert!(!pl.waiting());
+    assert_eq!(pl.paragraphs.len(), 600);
+    let layouts: Vec<_> = pl.paragraphs.iter().map(|p| p.layout.clone()).collect();
+    core.tree.node_mut(idx).set_text_layout(Some(TextLayout::Paragraphs(pl)));
 
-    let pl1 = paragraph_layout_of(&rt, "editor");
-    assert_eq!(pl1.paragraphs.len(), 600);
-    assert!(!pl1.waiting(), "editor must remain settled with 0 waiting lines after arrival");
-    let ptrs1: Vec<usize> = pl1
-        .paragraphs
-        .iter()
-        .map(|p| Rc::as_ptr(&p.layout).addr())
-        .collect();
-    assert_eq!(
-        ptrs1, ptrs0,
-        "every paragraph in the unchanged multiline editor must keep identical Rc<Layout> pointer"
-    );
+    let epoch = rt.text.text_epoch();
+    let shaped = rt.text.shaped;
+    let (rebuilds, relayouts) = (rt.stats.rebuilds, rt.stats.relayouts);
+    deliver_label_font(&mut rt);
+    rt.frame(1.0 / 60.0);
+    assert!(!rt.text.async_fallbacks_ready());
+    assert!(rt.text.text_epoch() > epoch);
+    assert_eq!(rt.stats.rebuilds, rebuilds);
+    assert_eq!(rt.stats.relayouts, relayouts + 1);
+    assert_eq!(rt.text.shaped - shaped, 1, "only the label should be reshaped");
+
+    let after = paragraph_layout_of(&rt, "editor");
+    assert!(!after.waiting());
+    assert_eq!(after.paragraphs.len(), layouts.len());
+    for (index, (p, original)) in after.paragraphs.iter().zip(layouts).enumerate() {
+        assert!(Rc::ptr_eq(&p.layout, &original), "fallback reshaped paragraph {index}");
+    }
 }
 
 fn paragraph_layout_of<S>(rt: &Runtime<S>, key: &str) -> std::rc::Rc<crate::text::ParagraphLayout> {
@@ -276,8 +223,16 @@ fn paragraph_layout_of<S>(rt: &Runtime<S>, key: &str) -> std::rc::Rc<crate::text
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn async_fallback_arrival_during_ime_preedit_relayouts_without_rebuilding_view() {
+    with_fresh_fonts("ime_preedit_with_uncached_fallback");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "run in a fresh process to avoid a cached system fallback"]
+fn ime_preedit_with_uncached_fallback() {
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -454,7 +409,8 @@ fn async_fallback_arrival_during_ime_preedit_relayouts_without_rebuilding_view()
 fn update_before_async_fallback_arrival_still_rebuilds_view() {
     use std::cell::Cell;
 
-    use crate::text::{FontConfig, TextSystem, system_fonts_enabled};
+    use crate::text::system_fonts_enabled;
+    use crate::tok::Family;
     use crate::{Cx, El, TextStyle};
 
     if !system_fonts_enabled() {
@@ -462,46 +418,27 @@ fn update_before_async_fallback_arrival_still_rebuilds_view() {
     }
 
     struct State {
-        label: String,
         tick: usize,
         views: Cell<usize>,
     }
 
     fn view(s: &State, _: &mut Cx<State>) -> El {
         s.views.set(s.views.get() + 1);
+        let style = TextStyle { family: Family::Named(LABEL_FAMILY), ..TextStyle::new(14.0, 400.0) };
         col()
             .size(320.0, 120.0)
-            .child(text(format!("{} #{}", s.label, s.tick)).font(TextStyle::new(14.0, 400.0)))
+            .child(text(format!("Tick #{}", s.tick)).font(style))
     }
 
-    let ts = TextSystem::with_config(
-        FontConfig::new()
-            .families("Inter", "ui-monospace")
-            .system_fonts(true),
-    );
     let mut rt = Runtime::with_text(
-        State { label: "A\u{E000}".to_owned(), tick: 0, views: Cell::new(0) },
-        view,
-        (320.0, 120.0),
-        Env::new(true, 1.0),
-        ts,
+        State { tick: 0, views: Cell::new(0) }, view, (320.0, 120.0), Env::new(true, 1.0), label_fonts(),
     );
-    let (tx, rx) = mpsc::channel();
-    rt.set_live_waker(Arc::new(move || {
-        tx.send(()).ok();
-    }));
+    rt.set_live_waker(Arc::new(|| {}));
     rt.core_mut().enable_async_system_fallbacks();
-
+    rt.text.set_defer_async_fallbacks_for_test(true);
     rt.frame(0.0);
     let epoch0 = rt.text.text_epoch();
-    rt.update(|s, _| s.label = "に".to_owned());
-    rt.frame(1.0 / 60.0);
-
-    if rt.text.text_epoch() == epoch0 {
-        rx.recv_timeout(Duration::from_secs(5))
-            .expect("async CJK fallback worker must wake the runtime");
-        assert!(rt.text.async_fallbacks_ready());
-    }
+    deliver_label_font(&mut rt);
 
     // State update right before the arrival frame must preserve `commit.dirty` and run `view()`.
     let views_before = rt.state.views.get();
@@ -624,29 +561,37 @@ fn explicit_add_font_still_rebuilds_view_child() {
     );
 }
 
+// Host font discovery and font registrations are cached for the life of the process.
 #[cfg(not(target_arch = "wasm32"))]
-#[test]
-fn explicit_add_font_still_rebuilds_view() {
-    let exe = std::env::current_exe().expect("test binary path");
-    let out = std::process::Command::new(exe)
-        .args([
-            "--exact",
-            "runtime::font_families::tests::explicit_add_font_still_rebuilds_view_child",
-            "--ignored",
-            "--nocapture",
-        ])
+fn with_fresh_fonts(probe: &str) {
+    let name = format!("runtime::font_families::tests::{probe}");
+    let out = std::process::Command::new(std::env::current_exe().expect("test binary path"))
+        .args(["--exact", &name, "--ignored", "--nocapture"])
         .output()
-        .expect("spawn isolated add_font guard");
+        .expect("spawn isolated font probe");
+    let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        out.status.success(),
-        "isolated add_font guard failed:\nstdout:\n{}\nstderr:\n{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr),
+        out.status.success() && stdout.contains("1 passed"),
+        "{name} failed:\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr),
     );
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn explicit_add_font_still_rebuilds_view() {
+    with_fresh_fonts("explicit_add_font_still_rebuilds_view_child");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn async_fallback_arrival_reruns_view_in_pass_two_when_layout_size_changes() {
+    with_fresh_fonts("layout_read_with_uncached_fallback");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+#[ignore = "run in a fresh process to avoid a cached system fallback"]
+fn layout_read_with_uncached_fallback() {
     use std::cell::Cell;
 
     use crate::text::{FontConfig, TextSystem, system_fonts_enabled};
