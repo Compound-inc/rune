@@ -7034,6 +7034,81 @@ test('RUNE_AUTOMATION renders real <input>/<textarea> mirror textboxes with dire
     }
 });
 
+test('automation textboxes apply a model edit and its caret before the next DOM input', () => {
+    for (const prefix of ['', 'é漢🙂\r\n'.repeat(512)]) {
+        const { doc, body } = installDom();
+        const canvas = doc.createElement('canvas');
+        body.append(canvas);
+        const path = '#0/bio';
+        const base = new TextEncoder().encode(prefix).length;
+        const before = 'A🙂Z', after = 'A🙂\nZ';
+        const mirror = value => bridge.syncA11y(h, JSON.stringify([
+            { k: 'textbox', g: 'textarea', p: path, r: [0, 0, 180, 60], o: 'textbox', t: 'Bio', v: prefix + value, ml: true },
+        ]));
+        const events = [];
+        const h = bridge.mount(canvas, msg => {
+            const e = JSON.parse(msg);
+            events.push(e);
+            if (e.kind === 'key') {
+                bridge.sync(h, path, after, base, 4, 4, false);
+                bridge.syncKey(h, true);
+            }
+            if (e.kind === 'a11y_flush') mirror(after);
+        }, false, false, false, 'data-testid', true);
+        try {
+            mirror(before);
+            bridge.sync(h, path, before, base, 3, 3, false);
+            bridge.activate(h);
+            const bio = h.a11yByPath.get(path);
+            const domPrefix = prefix.replaceAll('\r\n', '\n');
+            bio.setSelectionRange(domPrefix.length + 3, domPrefix.length + 3, 'forward');
+            bio.dispatchEvent({ type: 'keydown', key: 'Enter', code: 'Enter', preventDefault() {} });
+            insertAtCaret(bio, '東京');
+            assert.equal(events.at(-1).text, domPrefix + 'A🙂\n東京Z');
+            assert.deepEqual(events.map(e => e.kind), ['key', 'a11y_flush', 'a11y_value']);
+            assert.equal(doc.activeElement, bio);
+            assert.equal(h.textarea.inert, true);
+        } finally {
+            bridge.destroy(h);
+        }
+    }
+});
+
+test('automation selection keys restore direction without flushing unchanged text or stealing focus', () => {
+    const { doc, body } = installDom();
+    const canvas = doc.createElement('canvas');
+    body.append(canvas);
+    const path = '#0/bio', value = 'A🙂Z';
+    const events = [];
+    const h = bridge.mount(canvas, msg => {
+        const e = JSON.parse(msg);
+        events.push(e);
+        if (e.kind === 'selection') bridge.sync(h, path, value, 0, e.anchor, e.focus, false);
+        if (e.key === 'ArrowLeft') bridge.sync(h, path, value, 0, 4, 3, false);
+        if (e.key === 'Escape') bridge.sync(h, '', '', 0, 0, 0, false);
+    }, false, false, false, 'data-testid', true);
+    try {
+        bridge.syncA11y(h, JSON.stringify([
+            { k: 'textbox', g: 'textarea', p: path, r: [0, 0, 180, 60], o: 'textbox', t: 'Bio', v: value, ml: true },
+        ]));
+        bridge.sync(h, path, value, 0, 4, 4, false);
+        bridge.activate(h);
+        const bio = h.a11yByPath.get(path);
+        bio.dispatchEvent({ type: 'keydown', key: 'Enter', isComposing: true, preventDefault() { assert.fail(); } });
+        bio.dispatchEvent({ type: 'keydown', key: 'ArrowLeft', shiftKey: true, preventDefault() {} });
+        assert.deepEqual([bio.selectionStart, bio.selectionEnd, bio.selectionDirection], [3, 4, 'backward']);
+        assert.equal(doc.activeElement, bio);
+        bio.setSelectionRange(0, 4, 'forward');
+        bio.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {} });
+        assert.deepEqual(events[1], { kind: 'selection', key: path, base: 0, expected: value, anchor: 0, focus: 4 });
+        bio.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
+        assert.equal(doc.activeElement, canvas);
+        assert.deepEqual(events.map(e => e.kind === 'key' ? e.key : e.kind), ['ArrowLeft', 'selection', 'Enter', 'Escape']);
+    } finally {
+        bridge.destroy(h);
+    }
+});
+
 test('canvas dragenter/dragover/dragleave/drop route to Rune drop targets with no text field focused and expose File bytes', async () => {
     const ctx = setup();
     try {

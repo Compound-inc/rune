@@ -1,0 +1,1 @@
+- Fixed web automation text fields losing a line break or inserting text at the wrong caret when typing immediately after Enter or a selection key.

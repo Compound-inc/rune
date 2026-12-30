@@ -1699,21 +1699,7 @@ export function mount(canvas, callback, embedded, fitHeight, page, testIdAttr = 
             return;
         }
         if (h.composing && h.preeditDomValue === null && h.clamped && h.selection && h.selection[0] < h.selection[1]) return;
-        if (typeof textField.selectionStart !== 'number' || typeof textField.selectionEnd !== 'number') return;
-        const s = Math.min(textField.selectionStart, textField.selectionEnd);
-        const e = Math.max(textField.selectionStart, textField.selectionEnd);
-        const domStart = boundary(h.domValue, s, false);
-        const domEnd = s === e ? domStart : boundary(h.domValue, e, true);
-        const backward = domStart < domEnd && textField.selectionDirection === 'backward';
-        const dir = backward ? 'backward' : 'forward';
-        if (h.selection && h.selection[0] === domStart && h.selection[1] === domEnd && (domStart === domEnd || h.selection[2] === dir)) return;
-        const selStart = domToRaw(domStart, h.crlfs);
-        const selEnd = domStart === domEnd ? selStart : domToRaw(domEnd, h.crlfs);
-        h.selection = [domStart, domEnd, dir];
-        if (h.composing && h.preeditDomValue === null) h.compRange = [domStart, domEnd];
-        send({ kind: 'selection', key: h.key, base: h.base, expected: h.value,
-            anchor: backward ? selEnd : selStart,
-            focus: backward ? selStart : selEnd });
+        sendFieldSelection(h, textField);
     };
     const onSelectionEvent = textField => {
         if (h.composing && (h.preeditDomValue !== null || isAppImeField(textField))) {
@@ -2694,10 +2680,7 @@ export function mount(canvas, callback, embedded, fitHeight, page, testIdAttr = 
     if (!page) {
         // Flush any deferred scroll or pending idle mirror update immediately when assistive
         // tech or a browser consumer asks: focus inside the mirror, print, or Find-in-page.
-        const flushA11y = () => {
-            if (sendFast) sendFast(FAST_A11Y_FLUSH, 0, 0, 0);
-            else send({ kind: 'a11y_flush' });
-        };
+        const flushA11y = () => flushA11yMirror(h);
         listen(a11y, 'focusin', flushA11y);
         listen(window, 'beforeprint', flushA11y);
         listen(window, 'keydown', event => {
@@ -3129,12 +3112,36 @@ export function mount(canvas, callback, embedded, fitHeight, page, testIdAttr = 
     return h;
 }
 
+function sendFieldSelection(h, field, offset = 0) {
+    if (typeof field.selectionStart !== 'number' || typeof field.selectionEnd !== 'number') return;
+    const value = field._autoTextbox ? field.value : h.domValue;
+    const s = Math.min(field.selectionStart, field.selectionEnd);
+    const e = Math.max(field.selectionStart, field.selectionEnd);
+    const domStart = boundary(value, s, false);
+    const domEnd = s === e ? domStart : boundary(value, e, true);
+    const backward = domStart < domEnd && field.selectionDirection === 'backward';
+    const dir = backward ? 'backward' : 'forward';
+    if (h.selection && h.selection[0] + offset === domStart && h.selection[1] + offset === domEnd
+        && (domStart === domEnd || h.selection[2] === dir)) return;
+    const expected = field._autoTextbox ? field._mirrorValue : h.value;
+    const crlfs = field._autoTextbox ? normalizeTextarea(expected).crlfs : h.crlfs;
+    const selStart = domToRaw(domStart, crlfs);
+    const selEnd = domStart === domEnd ? selStart : domToRaw(domEnd, crlfs);
+    if (!field._autoTextbox) {
+        h.selection = [domStart, domEnd, dir];
+        if (h.composing && h.preeditDomValue === null) h.compRange = [domStart, domEnd];
+    }
+    h.send({ kind: 'selection', key: h.key, base: field._autoTextbox ? 0 : h.base, expected,
+        anchor: backward ? selEnd : selStart,
+        focus: backward ? selStart : selEnd });
+}
+
 // Reapplies the synced non-secure selection after focus moves to the hidden text field (browsers
 // collapse an unfocused field's selection to 0), without disturbing an active composition.
-function reselect(h) {
+function reselect(h, field = h.field, offset = 0) {
     if (!h.selection || h.field === h.password || h.composing) return;
-    const field = h.field;
-    const [start, end, direction] = h.selection;
+    const [a, b, direction] = h.selection;
+    const start = a + offset, end = b + offset;
     // Collapsed carets report 'none' in Chromium; avoid spurious updateSelection calls.
     const dirMismatch = start !== end && field.selectionDirection !== direction;
     if (field.selectionStart !== start || field.selectionEnd !== end || dirMismatch) {
@@ -3158,6 +3165,20 @@ function activeAutoTextbox(h, key = h.key) {
     if (!h.automation || !key) return null;
     const el = h.a11yByPath.get(key);
     return el && el._autoTextbox && !isA11yMasked(h, el) ? el : null;
+}
+
+function autoTextboxOffset(h, el) {
+    if (!h.selection || h.clamped || el._secure || activeAutoTextbox(h) !== el) return null;
+    // The mirror holds the whole field. The IME window starts at a UTF-8 byte offset.
+    const raw = el._mirrorValue;
+    let i = 0, bytes = 0;
+    while (bytes < h.base && i < raw.length) {
+        const cp = raw.codePointAt(i);
+        bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+        i += cp < 0x10000 ? 1 : 2;
+    }
+    if (bytes !== h.base || !raw.startsWith(h.value, i)) return null;
+    return i ? normalizeTextarea(raw.slice(0, i)).dom.length : 0;
 }
 
 function isFieldFocused(h) {
@@ -3339,7 +3360,7 @@ export function sync(
         const mirrorField = activeAutoTextbox(h, key);
         parkHiddenFields(h);
         applyInputSemantics(mirrorField, mode, af, secure, hint, autoCap, autoCorr);
-        h.selection = null;
+        h.selection = nextSelection;
         if ((editing && active !== mirrorField) || (active === h.canvas && !h.pendingFieldBlur)) {
             mirrorField.focus({ preventScroll: true });
         }
@@ -5121,16 +5142,18 @@ function armMenu(h, x, y, browser) {
         return true;
     }
     // Flush any deferred mirror update synchronously before hit-testing links/text for the menu.
-    if (!h.page) {
-        if (h.sendFast) h.sendFast(FAST_A11Y_FLUSH, 0, 0, 0);
-        else h.send({ kind: 'a11y_flush' });
-    }
+    if (!h.page) flushA11yMirror(h);
     // A link, the text under the pointer, or the page itself (Back, Reload, Print, Inspect).
     const el = linkAt(h, x, y) ?? textAt(h, x, y) ?? h.a11y;
     h.armed = [el, el.style.pointerEvents];
     el.style.pointerEvents = 'auto';
     flushLayout(el);
     return true;
+}
+
+function flushA11yMirror(h) {
+    if (h.sendFast) h.sendFast(FAST_A11Y_FLUSH, 0, 0, 0);
+    else h.send({ kind: 'a11y_flush' });
 }
 
 function textAt(h, x, y) {
@@ -5712,12 +5735,21 @@ function ensureA11yNode(h, item, tag, key, opts = null) {
                 if (!browser && !deferTabPrevent && !deferMacCtrl) ev.preventDefault();
                 h.keyUsed = false;
                 h.tabExiting = false;
+                const offset = autoTextboxOffset(h, el);
+                if (offset !== null) sendFieldSelection(h, el, offset);
+                const before = h.syncGen;
                 h.send({ kind: 'key', key: ev.key, code: ev.code ?? '', shift: !!ev.shiftKey,
                     ctrl: !!ev.ctrlKey, alt: !!ev.altKey, meta: !!ev.metaKey, repeat: !!ev.repeat });
                 const used = h.keyUsed;
                 const tabExited = h.tabExiting;
                 h.keyUsed = false;
                 h.tabExiting = false;
+                if (h.syncGen !== before && !el._secure && activeAutoTextbox(h) === el) {
+                    // The next input replaces the whole value. A deferred patch would lose edits like Enter.
+                    if (!h.page && h.domValue !== el.value) flushA11yMirror(h);
+                    const nextOffset = autoTextboxOffset(h, el);
+                    if (nextOffset !== null) reselect(h, el, nextOffset);
+                }
                 if (deferTabPrevent) {
                     if (used) {
                         ev.preventDefault();
