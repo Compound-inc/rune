@@ -195,10 +195,19 @@ fn a_drop_zone_over_other_elements_leaves_their_menus_and_help() {
     rt.secondary_up(10.0, 10.0);
     rt.frame(1.0 / 60.0);
     assert_eq!(rt.state.menus, 1, "the row's context menu");
-    rt.observe_pointer(10.0, 10.0);
-    rt.frame(2.0 / 60.0);
+    rt.frame(rt.help_delay);
+    assert!(rt.help_tooltip().is_none(), "a press suppresses help until the pointer leaves the row");
+    rt.observe_pointer(150.0, 10.0);
+    rt.frame(1.0 / 60.0);
+    assert!(rt.observe_pointer(10.0, 10.0), "returning to the row must wake help");
+    rt.frame(1.0 / 60.0);
+    assert!(rt.help_tooltip().is_none(), "returning must honor the help delay");
     rt.frame(rt.help_delay);
     assert_eq!(rt.help_tooltip().map(|(t, _)| t), Some("Row"));
+
+    rt.drag_files(files(&["a.png"]), Some((10.0, 10.0)));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.drop_hovered().as_deref(), Some("zone"));
 }
 
 #[test]

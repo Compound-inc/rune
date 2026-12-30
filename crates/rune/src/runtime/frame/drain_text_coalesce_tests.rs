@@ -297,11 +297,11 @@ fn callbacks_locking_read_only_reject_second_queued_event() {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum PolicyMode {
     ReadOnly,
     Disabled,
-    Rebind,
+    Rebind { focused: bool },
 }
 
 struct PolicyState {
@@ -323,11 +323,11 @@ fn policy_view(s: &PolicyState, _: &mut Cx<PolicyState>) -> El {
             .size(300.0, 120.0)
             .disabled(locked)
             .on_edit(|s: &mut PolicyState| &mut s.edit),
-        PolicyMode::Rebind if !locked => text_input(&s.edit, style())
+        PolicyMode::Rebind { .. } if !locked => text_input(&s.edit, style())
             .key("field")
             .size(300.0, 120.0)
             .on_edit(|s: &mut PolicyState| &mut s.edit),
-        PolicyMode::Rebind => text_input(&s.other, style())
+        PolicyMode::Rebind { .. } => text_input(&s.other, style())
             .key("field")
             .size(300.0, 120.0)
             .on_edit(|s: &mut PolicyState| &mut s.other),
@@ -340,17 +340,16 @@ fn callback_free_policy_and_binding_changes_do_not_coalesce_without_opt_in() {
     for mode in [
         PolicyMode::ReadOnly,
         PolicyMode::Disabled,
-        PolicyMode::Rebind,
+        PolicyMode::Rebind { focused: true },
+        PolicyMode::Rebind { focused: false },
     ] {
         for use_ime in [false, true] {
             let mut edit = TextEdit::new("");
             edit.focused = true;
+            let mut other = TextEdit::new("");
+            other.focused = matches!(mode, PolicyMode::Rebind { focused: true });
             let mut rt = Runtime::new(
-                PolicyState {
-                    edit,
-                    other: TextEdit::new(""),
-                    mode,
-                },
+                PolicyState { edit, other, mode },
                 policy_view,
                 (320.0, 160.0),
                 Env::new(true, 1.0),
@@ -366,13 +365,12 @@ fn callback_free_policy_and_binding_changes_do_not_coalesce_without_opt_in() {
                 }
             }
             rt.frame(1.0 / 120.0);
-            assert_eq!(rt.state.edit.text, "a", "use_ime={use_ime}");
-            let expected_other = if matches!(mode, PolicyMode::Rebind) {
-                "b"
-            } else {
-                ""
-            };
-            assert_eq!(rt.state.other.text, expected_other, "use_ime={use_ime}");
+            assert_eq!(rt.state.edit.text, "a", "{mode:?}, use_ime={use_ime}");
+            if let PolicyMode::Rebind { focused } = mode {
+                assert_eq!(rt.has_focus(), focused, "{mode:?}, use_ime={use_ime}");
+            }
+            let expected_other = if matches!(mode, PolicyMode::Rebind { focused: true }) { "b" } else { "" };
+            assert_eq!(rt.state.other.text, expected_other, "{mode:?}, use_ime={use_ime}");
         }
     }
 }
