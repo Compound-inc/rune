@@ -109,7 +109,7 @@ fn glide_by_x(rt: &RuntimeCore, n: &Node, p: &rune_motion::Presented, a: &GlideX
     } else { rt.scene_exact_rest(n.id).map_or(a.rest_key.w, |r| r.w) };
     let (rx0, mut rx1, tx) = (a.rest_key.x + a.dx, a.rest_key.x + a.rest_key.w + a.dx, grid(exact_w, a.s));
     if ((rx1 - rx0) - tx).abs() * a.s < 1.0 / 32.0 { rx1 = rx0 + tx; }
-    let rx = [grid(rx0, a.s) * a.s, grid(rx1, a.s) * a.s];
+    let rx = [pixel_snap::quantize_px(rx0 * a.s), pixel_snap::quantize_px(rx1 * a.s)];
     Some(([a.cur_r_x[0] - rx[0], a.cur_r_x[1] - rx[1]], [a.prev_r_x[0] - rx[0], a.prev_r_x[1] - rx[1]]))
 }
 
@@ -118,6 +118,7 @@ fn glide_by_x(rt: &RuntimeCore, n: &Node, p: &rune_motion::Presented, a: &GlideX
     let pv = rt.paint.pixel_snap.or_init().preview_kept_x_glide(n.id, a.rest_key.edges(), a.cur_r_x, a.prev_r_x, by_x, prev_by_x, a.rigid_x, a.eff_shift_x, a.ent_sp, !n.in_flow())?;
     let mut outline_rebase = None;
     if let Some(spec) = n.text() {
+        if pv.exact_off_x.to_bits() != pv.prev_exact_off_x.to_bits() { return None; }
         let ox = pv.out_x[0] - pv.out_x[0].round();
         if (a.old_flags & shift::HAS_OUTLINE_GLYPH) != 0 { outline_rebase = Some(super::outline::validate_outline_text_x(rt, n, spec, &pv, ox, a.s)?); }
         if (a.old_flags & shift::HAS_ATLAS_GLYPH) != 0 && (pv.shift_x != pv.shift_x.trunc() || (rt.text.draws_outline_glides() && ox.abs() >= 1.0 / 256.0)) { return None; }

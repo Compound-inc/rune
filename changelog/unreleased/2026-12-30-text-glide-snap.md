@@ -1,0 +1,1 @@
+- **Steadier moving labels and icons.** A horizontal layout spring can start or reverse without nudging the glyphs before their box moves. Square monochrome icons keep the same raster as they glide.

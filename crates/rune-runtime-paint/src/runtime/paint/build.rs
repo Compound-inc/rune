@@ -526,6 +526,14 @@ impl PaintBuildCoreExt for RuntimeCore {
                     self.paint.pixel_snap.or_insert().at_rest_shifted(n.id, r_paint_exact, rigid, eff_shift, pcold_snap.snap_parent.filter(|_| !marquee_snap), cap_thin)
                 }
             } else {
+                // Static monochrome icons use their own pixel grid at rest. Recentring a
+                // square inside its parent on the first moving frame can shift it a pixel.
+                let own_grid = n.vis.icon.as_ref().is_some_and(|(ic, _)| {
+                    pcold_snap.snap_parent.is_some() && unscaled && !has_children && !pixel_snap::frames(&n.vis)
+                        && sz[0] == sz[1] && cover.is_none() && scale_motion == ScaleMotion::Still
+                        && n.looping.is_none() && n.vis.icon_turn == 0.0 && !self.scene.store().has(n.id, P_ICON_TURN)
+                        && self.text.icon_kind_source(ic) == crate::text::IconKind::Mono
+                });
                 let sctx = scene_access::SceneReadCtx::new(&self.tree, &self.commit.layout, &self.scene);
                 motion_cold::snap_moving_node(
                     self.paint.pixel_snap.or_insert(), sctx, n, &p,
@@ -534,7 +542,7 @@ impl PaintBuildCoreExt for RuntimeCore {
                         has_children, rest, size_frac, off_d_rest, off_d_now, off_travel,
                         parent_off_shift, parent_off_travel, pinh: &pinh, pcold: pcold_snap, s, rigid, eff_shift,
                         r_paint_exact: &mut r_paint_exact, sp_unscaled_px: sp.unscaled_px, raw_edges, press_off_by,
-                        frac_rest_edges, self_origin_px, self_delta_px, cap_thin, snap_layer, sc, marquee_snap,
+                        frac_rest_edges, self_origin_px, self_delta_px, cap_thin, snap_layer, sc, centre_in_parent: !marquee_snap && !own_grid,
                     },
                 )
             };
@@ -661,6 +669,13 @@ impl PaintBuildCoreExt for RuntimeCore {
             }
             let (faded_slot, text_start, border_inset) = if painted {
                 let leaf_vp = node_vp;
+                let label_snap = if rest.is_some() && self.tree.node(i).text().is_some()
+                    && off_d_rest[0] == 0.0 && off_d_now[0] == 0.0 && off_travel[0] == 0.0
+                {
+                    snap_rest.map(pixel_snap::layout_text_anchor)
+                } else {
+                    None
+                };
                 snapshot::paint_or_snapshot_node_box_with(self, primitives::NodePaint {
                     i, s, now, pinh: &pinh, pinh_clip: pinh_clips.0, pcold_buf: pcold_buf.as_ref(), r, r_exact: r_paint_exact, raw_edges,
                     shape: (snaps, shape_origin, shape_size),
@@ -670,7 +685,7 @@ impl PaintBuildCoreExt for RuntimeCore {
                     draw: p.draw,
                     m, clip, hit_clip, fade, fade_origin, rounded, vp: leaf_vp, pressed, press_to, loop_value, blur_hole,
                     effect_emitted, cover, scale_motion, scale_lands_at_one,
-                    snap_rest: snap_rest.as_ref(),
+                    snap_rest: label_snap.as_ref().or(snap_rest.as_ref()),
                     next, default_ring, primitive_start, mark, isolate, in_cache, skip_paint, in_open_layer: !layers.is_empty(),
                     loop_vis, gliding, pos_gliding, unscaled, un_snapped_offset, turn_index, direct_shape_turn,
                     // An inactive window's field keeps its focus and its IME area but draws no

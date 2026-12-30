@@ -169,6 +169,11 @@ use edges::snap_with;
 }
 
 impl Glide {
+    #[inline]
+    fn has_span(&self, k: usize) -> bool {
+        self.span[k].abs() >= 1.0 / 64.0
+    }
+
     /// Edge `k`'s correction with `m` px left to travel. Past the start (a retarget that carries
     /// it further away) it holds the starting correction.
     #[doc(hidden)] pub fn at(&self, k: usize, to: f32, m: f32, follow: f32) -> f32 {
@@ -178,10 +183,18 @@ impl Glide {
     /// How much of edge `k`'s glide is left, 1 to 0. An edge that doesn't move goes with its
     /// parent's (`follow`), so its centring eases as the parent's edges glide around it.
     #[doc(hidden)] pub fn left(&self, k: usize, m: f32, follow: f32) -> f32 {
-        if self.span[k].abs() > 1.0 / 64.0 { (m / self.span[k]).clamp(-1.0, 1.0) } else { follow }
+        if self.has_span(k) { (m / self.span[k]).clamp(-1.0, 1.0) } else { follow }
     }
 }
 
+/// Horizontal layout follows the current snap correction. Offset springs and vertical
+/// baselines keep the destination phase so a rigid translation cannot change glyph masks.
+#[inline]
+#[doc(hidden)] pub fn layout_text_anchor(mut p: Parent) -> Parent {
+    p.rest.exact[0] = p.now.exact[0];
+    p.rest.at[0] = p.now.at[0];
+    p
+}
 
 /// Read-only preview of a steady-target horizontal spring glide for `PaintKeep` layout-shift reuse.
 #[derive(Clone, Copy)]
@@ -190,6 +203,7 @@ impl Glide {
     #[doc(hidden)] pub prev_out_x: [f32; 2],
     #[doc(hidden)] pub shift_x: f32,
     #[doc(hidden)] pub exact_off_x: f32,
+    #[doc(hidden)] pub prev_exact_off_x: f32,
     #[doc(hidden)] pub left: [f32; 4],
 }
 
@@ -340,10 +354,10 @@ impl Glides {
         let (ra, rb) = (q(r_x[0] - by_x[0] - rigid_x), q(r_x[1] - by_x[1] - rigid_x));
         if g.rest != m_rest || g.k != 1.0 || g.self_origin != [0.0; 2] || g.off_d != [0.0; 2] || g.parent != parent_rest
             || (g.span[0] - g.span[2]).abs() > 1.0 / 64.0 || (g.from[0] - g.to[0]).to_bits() != (g.from[2] - g.to[2]).to_bits()
-            || [1usize, 3].into_iter().any(|k| g.span[k].abs() <= 1.0 / 64.0 && g.from[k].to_bits() != g.to[k].to_bits() && g.follow[k].to_bits() != follow[k].to_bits())
+            || [1usize, 3].into_iter().any(|k| !g.has_span(k) && g.from[k].to_bits() != g.to[k].to_bits() && g.follow[k].to_bits() != follow[k].to_bits())
             || ra.to_bits() != q(prev_r_x[0] - prev_by_x[0] - rigid_x).to_bits() || rb.to_bits() != q(prev_r_x[1] - prev_by_x[1] - rigid_x).to_bits()
         { return None; }
-        let (out_x, prev_out_x, exact_off_x) = if rb - ra < 0.5 { (r_x, prev_r_x, 0.0) } else {
+        let (out_x, prev_out_x) = if rb - ra < 0.5 { (r_x, prev_r_x) } else {
             let (lo, hi) = parent.and_then(|p| resting(p.rest, 0, (ra, rb))).unwrap_or_else(|| {
                 let lo = round(ra);
                 (lo, if cap_thin && rb - ra <= 1.5 { lo + 1.0 } else { round(rb).max(lo + 1.0) })
@@ -353,7 +367,7 @@ impl Glides {
                 let (c, eased) = (at - rest, g.at(k, at - rest, by, fol));
                 (if eased == c { at } else { rest + eased }) + eff_shift_x + by
             };
-            ([edge(0, ra, lo, by_x[0], follow[0]), edge(2, rb, hi, by_x[1], follow[2])], [edge(0, ra, lo, prev_by_x[0], g.follow[0]), edge(2, rb, hi, prev_by_x[1], g.follow[2])], ra - lo)
+            ([edge(0, ra, lo, by_x[0], follow[0]), edge(2, rb, hi, by_x[1], follow[2])], [edge(0, ra, lo, prev_by_x[0], g.follow[0]), edge(2, rb, hi, prev_by_x[1], g.follow[2])])
         };
         let shift_x = out_x[0] - prev_out_x[0];
         if !shift_x.is_finite() || (prev_out_x[0] + shift_x).to_bits() != out_x[0].to_bits()
@@ -361,7 +375,9 @@ impl Glides {
             || (out_x[1] - out_x[0]).to_bits() != (prev_out_x[1] - prev_out_x[0]).to_bits()
         { return None; }
         let left = [g.left(0, by_x[0], follow[0]), g.left(1, 0.0, follow[1]), g.left(2, by_x[1], follow[2]), g.left(3, 0.0, follow[3])];
-        Some(KeptXGlidePreview { out_x, prev_out_x, shift_x, exact_off_x, left })
+        let exact_off_x = (r_x[0] - rigid_x) - (out_x[0] - eff_shift_x);
+        let prev_exact_off_x = (prev_r_x[0] - rigid_x) - (prev_out_x[0] - eff_shift_x);
+        Some(KeptXGlidePreview { out_x, prev_out_x, shift_x, exact_off_x, prev_exact_off_x, left })
     }
 
     /// Refreshes a kept gliding node's `Glide` (`seen`, `follow`, `parent`) from `copy_layout_shifted`.
@@ -619,8 +635,10 @@ impl Glides {
                 if g.parent != parent_rest {
                     // The parent retargets and starts its glide over: an edge that follows it
                     // starts over from what it drew.
-                    for k in (0..4).filter(|&k| g.span[k].abs() <= 1.0 / 64.0) {
-                        g.from[k] = g.at(k, g.to[k], 0.0, g.follow[k]);
+                    for k in 0..4 {
+                        if !g.has_span(k) {
+                            g.from[k] = g.at(k, g.to[k], 0.0, g.follow[k]);
+                        }
                     }
                 }
                 g

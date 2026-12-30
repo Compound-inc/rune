@@ -224,6 +224,24 @@ fn layer_settled_steady_and_hash_track_motion_easing_and_layer_fields() {
 }
 
 #[test]
+fn one_grid_step_starts_with_the_previous_snap_correction() {
+    let mut g = Glides::default();
+    let (id, size) = (NodeId(69), [800.0, 600.0]);
+    let step = 1.0 / 64.0;
+    let start = [10.5 - step, 20.0, 110.5 - step, 60.0];
+    let rest = [10.5, 20.0, 110.5, 60.0];
+    g.begin_frame(0.0, size);
+    let (before, _) = g.at_rest(id, start, [0.0; 2], None, false);
+    g.begin_frame(1.0 / 120.0, size);
+    let motion = Motion { by: [-step, 0.0, -step, 0.0], rest, k: 1.0 };
+    let (first, _) = g.glide(id, motion, start, RigidSnap::default(), None);
+    assert_eq!(first, before);
+    g.begin_frame(2.0 / 120.0, size);
+    let (landed, _) = g.glide(id, Motion { by: [0.0; 4], ..motion }, rest, RigidSnap::default(), None);
+    assert_eq!(landed, [11.0, 20.0, 111.0, 60.0]);
+}
+
+#[test]
 fn preview_kept_x_glide_matches_glide_when_from_ne_to_and_rejects_diverging_spans() {
     let (size, m_rest) = ([800.0, 600.0], [10.25, 20.0, 110.25, 60.0]);
     let mut g = Glides::default();
@@ -235,7 +253,7 @@ fn preview_kept_x_glide_matches_glide_when_from_ne_to_and_rejects_diverging_span
     let cur_by = [3.375, 0.0, 3.375, 0.0];
     let cur_r = [13.625, 20.0, 113.625, 60.0];
     g.begin_frame(0.0, size);
-    let (prev_out, _) = g.glide(id, Motion { by: prev_by, rest: m_rest, k: 1.0 }, prev_r, RigidSnap::rigid_only([0.0; 2]), None);
+    let (prev_out, prev_parent) = g.glide(id, Motion { by: prev_by, rest: m_rest, k: 1.0 }, prev_r, RigidSnap::rigid_only([0.0; 2]), None);
     let rec = g.glides[&id];
     assert_ne!(rec.from[0].to_bits(), rec.to[0].to_bits(), "test requires g.from[0] != g.to[0]");
     assert_ne!(rec.from[2].to_bits(), rec.to[2].to_bits(), "test requires g.from[2] != g.to[2]");
@@ -259,6 +277,9 @@ fn preview_kept_x_glide_matches_glide_when_from_ne_to_and_rejects_diverging_span
     assert_eq!(pv.prev_out_x.map(f32::to_bits), [prev_out[0].to_bits(), prev_out[2].to_bits()]);
     assert_eq!(pv.out_x.map(f32::to_bits), [fresh_out[0].to_bits(), fresh_out[2].to_bits()]);
     assert_eq!(pv.left.map(f32::to_bits), fresh_parent.left.map(f32::to_bits));
+    assert_eq!(pv.prev_exact_off_x, layout_text_anchor(prev_parent).exact_off([0.0; 2])[0]);
+    assert_eq!(pv.exact_off_x, layout_text_anchor(fresh_parent).exact_off([0.0; 2])[0]);
+    assert_ne!(pv.prev_exact_off_x, pv.exact_off_x);
 
     // Diverging horizontal edge spans (span[0] = 4.5 != span[2] = 9.5) must fail closed.
     let id_div = NodeId(71);

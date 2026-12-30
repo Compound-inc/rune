@@ -63,7 +63,7 @@ impl NodeLoopSample {
     #[doc(hidden)] pub cap_thin: bool,
     #[doc(hidden)] pub snap_layer: u32,
     #[doc(hidden)] pub sc: f32,
-    #[doc(hidden)] pub marquee_snap: bool,
+    #[doc(hidden)] pub centre_in_parent: bool,
 }
 
 #[cold]
@@ -277,7 +277,9 @@ impl NodeLoopSample {
     a: MovingSnapArgs<'_>,
 ) -> ([f32; 4], Option<pixel_snap::Parent>) {
     let scene = sctx.scene;
-    let snap_px = |v: f32| grid(v, a.s) * a.s;
+    // Keep the destination on the device grid. A round-trip through points at
+    // fractional scales can change the outline pen even on a zero-time retarget.
+    let snap_px = |v: f32| pixel_snap::quantize_px(v * a.s);
     let growth_row = a.row_h >= 0.0;
     let mut frac_applied = false;
     // Launches use their children's scroll grid; rounding twice can flip a baseline by a pixel.
@@ -437,7 +439,7 @@ impl NodeLoopSample {
         (*a.r_paint_exact, raw),
         snap_ctx,
         (a.snap_layer, a.sc),
-        a.pcold.snap_parent.filter(|_| !a.marquee_snap),
+        a.pcold.snap_parent.filter(|_| a.centre_in_parent),
     )
 }
 

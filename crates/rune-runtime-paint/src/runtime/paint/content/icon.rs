@@ -86,14 +86,14 @@ impl PaintContentIconCoreExt for RuntimeCore {
             self.paint.scale_frame = Some(AnotherFrame);
         }
         let zoom = tk / raster.max(1e-4);
-        let exact_side = w_exact.min(h_exact);
+        let exact = w_exact.min(h_exact);
         let raw_side = raw_size[0].min(raw_size[1]).max(0.0) * s;
         let snap_u = if snaps && cover.is_none() && (raw_side - raw_side.round()).abs() < 1.0 / 512.0 {
             (1.0 - (sc - 1.0).abs() * 32.0).clamp(0.0, 1.0)
         } else {
             0.0
         };
-        let drawn = exact_side + (w.min(h) - exact_side) * snap_u;
+        let drawn = exact + (w.min(h) - exact) * snap_u;
         let px = if cover.is_none() && scale_motion != ScaleMotion::Still {
             (raw_side * raster).round().max(1.0) as u32
         } else {
@@ -104,10 +104,17 @@ impl PaintContentIconCoreExt for RuntimeCore {
         // origin rounded to the device grid (not the box a centring snap shrank by a pixel,
         // which redrew it at another scale), and the drawing at its exact scale on a canvas
         // the size rounded up, 1:1 on the grid. A 1 pt stroke at 1.875x covers two pixels
-        // at 94% instead of one whole and two at 40%. Moving, turned or scaled icons keep
-        // the sub-pixel path below.
-        let resting = snaps && cover.is_none() && scale_motion == ScaleMotion::Still && !gliding && turn == 0.0 && !rotating && (sc - 1.0).abs() < 1e-5;
-        let exact = w_exact.min(h_exact);
+        // at 94% instead of one whole and two at 40%. A translating square keeps this
+        // same mask. Only its origin glides, so the unchanged axis stays pixel-aligned.
+        let kind = self.text.icon_kind_source(ic);
+        let mono_grid = snaps && cover.is_none() && scale_motion == ScaleMotion::Still
+            && turn == 0.0 && !rotating && (sc - 1.0).abs() < 1e-5
+            && (!gliding || (kind == crate::text::IconKind::Mono && (w_exact - h_exact).abs() < 1.0 / 64.0));
+        let mono_at = || if gliding {
+            [r[0], r[1]]
+        } else {
+            [icon_on_grid(r_exact[0], w_exact, exact, rigid[0], rigid_shift[0]), icon_on_grid(r_exact[1], h_exact, exact, rigid[1], rigid_shift[1])]
+        };
         // A monochrome icon inside a transient scale animation settling to 1.0 rasterizes at its
         // resting `(canvas, rest_side)` and eases continuously onto `icon_on_grid` so neither
         // `|sc - 1| <= 1e-5` nor `ScaleMotion::Moving -> Still` shifts or re-rasterizes it.
@@ -129,15 +136,14 @@ impl PaintContentIconCoreExt for RuntimeCore {
                     (canvas, side, at, canvas as f32 * sc)
                 })
             });
-        let kind = self.text.icon_kind_source(ic);
         if cfg!(any(feature = "animated-icons", test, feature = "test-helpers"))
             && kind == crate::text::IconKind::AnimatedMono
             && (!self.reduced_motion || !icon_playback.is_auto())
             && drawn > 1e-4
         {
-            let (canvas, scale_side, at, draw_side) = if resting && exact > 1e-4 {
+            let (canvas, scale_side, at, draw_side) = if mono_grid && exact > 1e-4 {
                 let canvas = (exact - 1.0 / 64.0).ceil().max(1.0) as u32;
-                let at = [icon_on_grid(r_exact[0], w_exact, exact, rigid[0], rigid_shift[0]), icon_on_grid(r_exact[1], h_exact, exact, rigid[1], rigid_shift[1])];
+                let at = mono_at();
                 (canvas, exact, at, canvas as f32)
             } else if let Some(sm) = settling_mono {
                 sm
@@ -163,9 +169,9 @@ impl PaintContentIconCoreExt for RuntimeCore {
             {
                 self.push_icon(icon_inst(&q, at, draw_side, turn, premul(color, o, srgb), clip, fade));
             }
-        } else if resting && exact > 1e-4 && kind != crate::text::IconKind::Color {
+        } else if mono_grid && exact > 1e-4 && kind != crate::text::IconKind::Color {
             let canvas = (exact - 1.0 / 64.0).ceil().max(1.0) as u32;
-            let at = [icon_on_grid(r_exact[0], w_exact, exact, rigid[0], rigid_shift[0]), icon_on_grid(r_exact[1], h_exact, exact, rigid[1], rigid_shift[1])];
+            let at = mono_at();
             if let Some(q) = self.text.icon_quad_sized_scaled_source(ic, (canvas, exact), at, facing, stroke_scale) {
                 self.push_icon(icon_inst(&q, at, canvas as f32, 0.0, premul(color, o, srgb), clip, fade));
             }
