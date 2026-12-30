@@ -416,6 +416,22 @@ fn project_with(
     EnclosingGrowthProjection { unsettled, dy }
 }
 
+#[inline]
+fn projected_window(
+    v: &crate::el::virtual_list::VirtualList, held: bool, offset: f64,
+    list: Option<&Node>, motion: Option<&tracks::MotionState>,
+) -> (f64, bool) {
+    // A closing fold can still fill the viewport after its target list has shrunk
+    // above it. The pinned window follows that list's tail, as it will after apply.
+    if held && v.nested && offset >= v.extent()
+        && let (Some(n), Some(m)) = (list, motion)
+        && m.stack_extent_node(n).is_some_and(|h| offset < h)
+    {
+        return (v.camera_max_offset(), false);
+    }
+    (offset, false)
+}
+
 /// Projects `(raw_scroll, held)` for virtual list `v` at `list_idx` under `scroll_idx`.
 #[allow(clippy::too_many_arguments)]
 #[inline]
@@ -433,7 +449,7 @@ fn project_with(
     let proj = project_in_tree(nodes, geom, list_idx, scroll_idx, motion, mode);
     if proj.unsettled {
         let eff_top = v.top + proj.dy;
-        ((raw_scroll - eff_top).max(0.0), false)
+        projected_window(v, held, (raw_scroll - eff_top).max(0.0), nodes.get(list_idx), Some(motion))
     } else {
         v.at(raw_scroll, held)
     }
@@ -456,10 +472,7 @@ pub(super) fn at_applied_in_tree(
     motion: Option<&tracks::MotionState>, v: &crate::el::virtual_list::VirtualList,
     raw_scroll: f64, held: bool,
 ) -> (f64, bool) {
-    if v.horizontal { return v.at(raw_scroll, held); }
-    let Some(motion) = motion.filter(|m| !m.stacks.is_empty()) else { return v.at(raw_scroll, held) };
-    let proj = project_applied_in_tree(tree, geom, list_idx, scroll_idx, motion);
-    if proj.unsettled { ((raw_scroll - (v.top + proj.dy)).max(0.0), false) } else { v.at(raw_scroll, held) }
+    at_in_tree_state(tree, geom, list_idx, scroll_idx, motion, v, raw_scroll, held, TreeGrowthMode::Applied)
 }
 
 /// Like [`at_in_tree`], also updating `v.passed` when an enclosing growth stack is unsettled.
@@ -470,21 +483,9 @@ pub(super) fn at_applied_in_tree(
     motion: Option<&tracks::MotionState>, v: &mut crate::el::virtual_list::VirtualList,
     raw_scroll: f64, held: bool, mode: TreeGrowthMode<'_>,
 ) -> (f64, bool) {
-    if v.horizontal {
-        return v.locate(raw_scroll, held);
-    }
-    let Some(motion) = motion.filter(|m| !m.stacks.is_empty()) else {
-        return v.locate(raw_scroll, held);
-    };
-    let proj = project_in_tree(nodes, geom, list_idx, scroll_idx, motion, mode);
-    if proj.unsettled {
-        let eff_top = v.top + proj.dy;
-        let list_offset = (raw_scroll - eff_top).max(0.0);
-        v.set_passed(v.passes_at(list_offset, false));
-        (list_offset, false)
-    } else {
-        v.locate(raw_scroll, held)
-    }
+    let at = at_in_tree(nodes, geom, list_idx, scroll_idx, motion, v, raw_scroll, held, mode);
+    v.set_passed(v.passes_at(at.0, at.1));
+    at
 }
 
 /// `TreeState` counterpart of [`at_in_tree`].
@@ -502,7 +503,11 @@ pub(super) fn at_applied_in_tree(
         return v.at(raw_scroll, held);
     };
     let proj = project_in_tree_state(tree, geom, list_idx, scroll_idx, motion, mode);
-    if proj.unsettled { ((raw_scroll - (v.top + proj.dy)).max(0.0), false) } else { v.at(raw_scroll, held) }
+    if proj.unsettled {
+        projected_window(v, held, (raw_scroll - (v.top + proj.dy)).max(0.0), tree.get_node(list_idx), Some(motion))
+    } else {
+        v.at(raw_scroll, held)
+    }
 }
 
 /// `TreeState` counterpart of [`locate_in_tree`].
@@ -513,20 +518,9 @@ pub(super) fn at_applied_in_tree(
     motion: Option<&tracks::MotionState>, v: &mut crate::el::virtual_list::VirtualList,
     raw_scroll: f64, held: bool, mode: TreeGrowthMode<'_>,
 ) -> (f64, bool) {
-    if v.horizontal {
-        return v.locate(raw_scroll, held);
-    }
-    let Some(motion) = motion.filter(|m| !m.stacks.is_empty()) else {
-        return v.locate(raw_scroll, held);
-    };
-    let proj = project_in_tree_state(tree, geom, list_idx, scroll_idx, motion, mode);
-    if proj.unsettled {
-        let list_offset = (raw_scroll - (v.top + proj.dy)).max(0.0);
-        v.set_passed(v.passes_at(list_offset, false));
-        (list_offset, false)
-    } else {
-        v.locate(raw_scroll, held)
-    }
+    let at = at_in_tree_state(tree, geom, list_idx, scroll_idx, motion, v, raw_scroll, held, mode);
+    v.set_passed(v.passes_at(at.0, at.1));
+    at
 }
 
 #[inline]
@@ -738,7 +732,7 @@ fn stack_logical_top(
         }
     });
 
-    if !unsettled {
+    if !unsettled && !(input.held && input.v.nested && list_own_d > 0.5) {
         return None;
     }
     let eff_top = if let Some(base) = brand_new_base_top {
@@ -776,9 +770,10 @@ fn stack_logical_top(
     };
     let v = virtuals.get_mut(list_path).expect("virtual list");
     if let Some(eff_top) = eff_top {
-        let lo = (raw_scroll - eff_top).max(0.0);
-        v.set_passed(v.passes_at(lo, false));
-        (lo, false)
+        let list = list_committed.and_then(|i| tree.get_node(i));
+        let at = projected_window(v, held, (raw_scroll - eff_top).max(0.0), list, motion);
+        v.set_passed(v.passes_at(at.0, at.1));
+        at
     } else {
         v.locate(raw_scroll, held)
     }

@@ -152,6 +152,9 @@ fn nested_thought_follows_one_spring() {
         let mut previous = from;
         for f in 0..120 {
             rt.frame(1.0 / 120.0);
+            let steps = &rt.commit.virtuals["scroll/stack/group-row/group/steps"];
+            assert!(!steps.passed(), "{phase:?} frame {f}: visible steps were marked offscreen");
+            assert_eq!(steps.range, 0..2, "{phase:?} frame {f}: visible steps were unmounted");
             let elements = rt.elements();
             let id = |key| rt.node(&elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap().path).unwrap().id;
             let group_id = id("group-row");

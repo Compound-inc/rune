@@ -1,0 +1,1 @@
+- Keep visible rows and sticky headers mounted while a tall fold closes inside a bottom-pinned nested virtual list.
