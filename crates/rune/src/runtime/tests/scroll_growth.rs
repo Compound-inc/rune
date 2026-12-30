@@ -575,7 +575,7 @@ fn virtual_list_measure_above_mid_glide_shifts_glide_target() {
             80,
             20.0,
             |_: &(), i| format!("r{i}").into(),
-            |_: &(), i| el().w_full().h(if i < 25 { 50.0 } else { 20.0 }),
+            |_: &(), i| el().w_full().h(if i == 29 { 50.0 } else { 20.0 }),
         );
         col().size(200.0, 200.0).child(
             col().key("scroll").size(200.0, 200.0).scroll(ScrollSpec { stick_bottom: true }).child(rows),
@@ -583,19 +583,27 @@ fn virtual_list_measure_above_mid_glide_shifts_glide_target() {
     }
     let mut rt = Runtime::new((), view, (200.0, 200.0), Env::new(true, 1.0));
     rt.frame(0.0);
-    // Opens pinned at the bottom: rows 0..25 are unmounted and still at the 20 pt estimate.
-    assert_eq!(rt.scroll.scrolls.values().next().unwrap().offset, 1400.0);
+    // At the bottom, r29 is still unmounted and counted at its 20 pt estimate.
+    let initial = rt.scroll.scrolls.values().next().unwrap();
+    assert_eq!(initial.offset, 1400.0);
+    assert_eq!(initial.max, 1400.0);
+    assert!(!rt.elements().iter().any(|e| e.key.as_deref() == Some("r29")));
 
-    // Glide up toward r30 (estimated at 600 pt). As the glide enters overscan of rows < 25,
-    // those rows measure 50 pt instead of 20 pt and push r30 down.
+    // As r30 approaches the top, overscan mounts r29 and its extra 30 pt pushes r30 down.
     rt.update(|_, tx| tx.scroll_to("scroll", 0.0, 600.0));
+    let mut measured_during_glide = false;
     for _ in 0..240 {
         rt.frame(1.0 / 60.0);
-        if rt.scroll.scrolls.values().next().unwrap().glide().is_none() { break; }
+        let st = rt.scroll.scrolls.values().next().unwrap();
+        if st.glide().is_none() { break; }
+        measured_during_glide |= st.max == 1430.0 && rt.elements().iter()
+            .any(|e| e.key.as_deref() == Some("r29") && e.rect[3] == 50.0);
     }
+    assert!(measured_during_glide, "r29 must grow while the glide is active");
     let st = rt.scroll.scrolls.values().next().unwrap();
     assert!(st.glide().is_none(), "glide settled");
     assert!(st.offset > 600.0, "rows above measured taller and shifted the target: {}", st.offset);
+    assert!((st.offset - 630.0).abs() < 0.05, "expected a 30 pt target shift: {}", st.offset);
     let r30 = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("r30")).unwrap();
     assert!(r30.rect[1].abs() < 0.5, "r30 sits at the top of the viewport: {:?}", r30.rect);
 }

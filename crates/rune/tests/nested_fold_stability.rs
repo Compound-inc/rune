@@ -548,7 +548,7 @@ fn give_way_fractional_height_125x_no_post_settle_jump() {
 #[test]
 fn folding_card_keeps_its_inset_and_only_feathers_hidden_content() {
     use rune::Spring;
-    use rune::render::{KIND_RECT, unpack_fade};
+    use rune::render::{Kind, unpack_fade};
 
     fn view(open: &bool, _: &mut Cx<bool>) -> El {
         let content = el().w_full().h(320.0).fill(Color::WHITE);
@@ -562,6 +562,7 @@ fn folding_card_keeps_its_inset_and_only_feathers_hidden_content() {
         col().w_full().growth(GrowthSpec::default()).child(row)
     }
     let mut rt = Runtime::new(true, view, (260.0, 320.0), Env::new(true, 2.0));
+    rt.set_paint_keep_strict(true);
     rt.frame(0.0);
     let mut moving = [0; 2];
     for (open, ticks) in [(false, 9), (true, 60), (false, 55), (true, 60)] {
@@ -574,10 +575,31 @@ fn folding_card_keeps_its_inset_and_only_feathers_hidden_content() {
             let card = at("card");
             let available = row[3] - 28.0 - 10.0 - 6.0;
             if available < 5.0 { continue; }
-            let ink = rt.instances.iter().find(|i| i.params[1] == KIND_RECT && i.fill[0] > 0.95).unwrap();
-            let rim = rt.instances.iter().find(|i| i.params[1] == KIND_RECT && i.radii[0] > 0.0).unwrap();
+            let mut ink = rt.instances.iter().copied().find(|i| {
+                i.kind() == Some(Kind::Rect) && i.fill.iter().all(|&c| c > 0.95)
+            }).expect("visible white content");
+            let rim = rt.instances.iter().find(|i| i.kind() == Some(Kind::Rect) && i.radii[0] > 0.0).unwrap();
             assert_eq!(unpack_fade(rim.fade).0[3], 0.0, "faded rim at {tick}");
             assert!(rim.clip[3] <= 2.0 * (row[1] + row[3]) + 0.5 || available >= 122.0);
+            // Once the fold settles, the scroll viewport can own the clip and fade.
+            if ink.spatial_id() != 0 {
+                let node = &rt.spatial_nodes()[usize::from(ink.spatial_id())];
+                assert!(node.opacity > 0.95);
+                assert_eq!(ink.fade, [0; 4]);
+                ink.translate(node.offset[0], node.offset[1]);
+                for axis in 0..2 {
+                    ink.clip[axis] = ink.clip[axis].max(node.clip[axis]);
+                    ink.clip[axis + 2] = ink.clip[axis + 2].min(node.clip[axis + 2]);
+                }
+                ink.fade = node.fade;
+            }
+            assert_eq!(ink.clip[0], 2.0 * (card[0] + 1.0));
+            assert_eq!(ink.clip[1], 2.0 * (card[1] + 1.0));
+            assert_eq!(ink.clip[2], 2.0 * (card[0] + card[2] - 1.0));
+            assert!(ink.clip[3] > ink.clip[1]);
+            assert_eq!(ink.rect[..2], ink.clip[..2]);
+            assert_eq!(ink.rect[0] + ink.rect[2], ink.clip[2]);
+            assert!(ink.rect[1] + ink.rect[3] >= ink.clip[3]);
             let [left, _, right, bottom_fade] = unpack_fade(ink.fade).0;
             assert_eq!([left, right], [8.0, 8.0]);
             let fade = bottom_fade / 2.0;

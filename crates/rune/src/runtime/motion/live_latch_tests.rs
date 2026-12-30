@@ -847,9 +847,16 @@ fn live_text_wraps_truncates_and_clamps_in_place_without_reflow_or_cache_growth(
         ak_name("trunc").as_deref(),
         Some("A very long single-line live ticker that overflows seventy points"),
     );
-    let web_a11y = rt.a11y_json();
-    assert!(web_a11y.contains("A long live caption that wraps across several lines inside its fixed box"));
-    assert!(web_a11y.contains("A very long single-line live ticker that overflows seventy points"));
+    let items = rune_json::parse_owned(&rt.a11y_json()).unwrap().into_array().unwrap();
+    let web_item = |suffix: &str| {
+        items.iter().find(|item| item["p"].as_str().is_some_and(|p| p.ends_with(suffix))).unwrap()
+    };
+    let runs = web_item("/wrapped")["u"].as_array().unwrap();
+    assert!(runs.len() > 1, "the web mirror must preserve wrapped line runs");
+    assert!(runs.iter().all(|run| run.get("sb").is_none()), "soft wraps must not insert separators");
+    let caption: String = runs.iter().map(|run| run["t"].as_str().unwrap()).collect();
+    assert_eq!(caption, ak_name("wrapped").unwrap());
+    assert_eq!(web_item("/trunc")["t"].as_str(), ak_name("trunc").as_deref());
 
     // Shrink back to short text, empty string, and right-to-left Arabic text.
     rt.state.wrapped.set("short");
