@@ -1,0 +1,1 @@
+- Screen readers now stop on an isolated emoji skin-tone modifier when it has its own character slot. Short and long text runs use the same word boundaries.

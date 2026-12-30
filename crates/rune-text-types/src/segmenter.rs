@@ -129,8 +129,26 @@ pub fn is_word_segment(seg: &str) -> bool {
     seg.chars().any(is_word_char)
 }
 
-/// Whether `s`'s first UAX #29 word-bound segment satisfies [`is_word_segment`] (with an `O(1)`
-/// ASCII alphanumeric fast path).
+// WB4 joins a standalone skin-tone modifier to preceding spaces. A spoken
+// stop belongs to the modifier when it has a character slot of its own.
+fn spoken_offset(seg: &str) -> Option<usize> {
+    if !is_word_segment(seg) { return None; }
+    let trimmed = seg.trim_start();
+    if trimmed.len() < seg.len()
+        && trimmed.chars().next().is_some_and(|c| rune_unicode::lookup(c).is_emoji_modifier())
+    {
+        return Some(seg.len() - trimmed.len());
+    }
+    Some(0)
+}
+
+fn word_start_bytes(text: &str) -> impl Iterator<Item = usize> + '_ {
+    rune_unicode::split_word_bound_indices(text)
+        .filter_map(|(start, seg)| Some(start + spoken_offset(seg)?))
+        .filter(|&start| start > 0)
+}
+
+/// Whether a spoken word begins at byte zero, with a fast path for ASCII letters and digits.
 #[doc(hidden)]
 #[inline]
 pub fn first_segment_is_word(s: &str) -> bool {
@@ -141,16 +159,16 @@ pub fn first_segment_is_word(s: &str) -> bool {
     }
     rune_unicode::split_word_bound_indices(s)
         .next()
-        .is_some_and(|(_, seg)| is_word_segment(seg))
+        .is_some_and(|(_, seg)| spoken_offset(seg) == Some(0))
 }
 
 /// Non-complex-script word starts strictly inside `words` below `256` bytes, for waiting ASCII
 /// accessibility text runs (`a11y::text`), skipping non-word segments.
 #[doc(hidden)]
 pub fn non_complex_word_starts(words: &str, max_byte: usize) -> Vec<u8> {
-    rune_unicode::split_word_bound_indices(words)
-        .filter(|&(w, seg)| w > 0 && w < max_byte && w < 256 && is_word_segment(seg))
-        .map(|(w, _)| w as u8)
+    word_start_bytes(words)
+        .take_while(|&w| w < max_byte && w < 256)
+        .map(|w| w as u8)
         .collect()
 }
 
@@ -158,25 +176,21 @@ pub fn non_complex_word_starts(words: &str, max_byte: usize) -> Vec<u8> {
 /// partitions `text` into UTF-8 chunks summing to `text.len()`, skipping non-word segments.
 #[doc(hidden)]
 pub fn word_starts_for_lengths(text: &str, lengths: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut byte_pos = 0usize;
-    let mut char_idx = 0usize;
-    for (w, seg) in rune_unicode::split_word_bound_indices(text) {
-        if w == 0 || w >= text.len() || !is_word_segment(seg) {
-            continue;
-        }
-        while char_idx < lengths.len() && byte_pos < w {
+    word_start_indices(text, lengths).map_while(|i| u8::try_from(i).ok()).collect()
+}
+
+/// Character indices in the full logical run, before splitting it into AccessKit chunks.
+#[doc(hidden)]
+pub fn word_start_indices<'a>(text: &'a str, lengths: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+    let mut byte_pos = 0;
+    let mut char_idx = 0;
+    word_start_bytes(text).filter_map(move |start| {
+        while char_idx < lengths.len() && byte_pos < start {
             byte_pos += usize::from(lengths[char_idx]);
             char_idx += 1;
         }
-        if char_idx >= 256 {
-            break;
-        }
-        if byte_pos == w && char_idx < lengths.len() {
-            out.push(char_idx as u8);
-        }
-    }
-    out
+        (byte_pos == start && char_idx < lengths.len()).then_some(char_idx)
+    })
 }
 
 /// Default non-ASCII-space byte radius on each side of a cursor or click for [`word_window`].
@@ -257,6 +271,20 @@ pub fn word_window(line: &str, at: usize, half: usize) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standalone_modifiers_keep_their_own_spoken_position() {
+        let words = "  🏽 b";
+        assert!(!first_segment_is_word(words));
+        assert!(first_segment_is_word("🏽 b"));
+        assert_eq!(non_complex_word_starts(words, words.len()), [2, 7]);
+        assert_eq!(word_starts_for_lengths(words, &[1, 1, 4, 1, 1]), [2, 4]);
+        assert_eq!(word_starts_for_lengths(words, &[1, 5, 1, 1]), [3]);
+        let long = "a".repeat(256) + words;
+        let lengths: Vec<u8> = long.chars().map(|c| c.len_utf8() as u8).collect();
+        assert_eq!(word_start_indices(&long, &lengths).collect::<Vec<_>>(), [258, 260]);
+        assert!(word_starts_for_lengths(&long, &lengths).is_empty());
+    }
 
     #[test]
     fn word_window_cuts_at_safe_outer_ascii_space_edges() {

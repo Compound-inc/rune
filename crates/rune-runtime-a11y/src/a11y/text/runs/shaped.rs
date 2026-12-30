@@ -21,27 +21,6 @@ use super::{Line, push_span_chunks};
     (text, lengths)
 }
 
-/// Full-run Unicode (UAX #29) word-start character indices (`1..lengths.len()`) computed once
-/// over the complete logical run so `> 255`-char chunk splits never sever contractions or words.
-fn full_word_starts(text: &str, lengths: &[u8]) -> Vec<usize> {
-    let mut out = Vec::new();
-    let mut byte_pos = 0usize;
-    let mut char_idx = 0usize;
-    for (w, seg) in rune_text::segmenter::split_word_bound_indices(text) {
-        if w == 0 || w >= text.len() || !rune_text::segmenter::is_word_segment(seg) {
-            continue;
-        }
-        while char_idx < lengths.len() && byte_pos < w {
-            byte_pos += usize::from(lengths[char_idx]);
-            char_idx += 1;
-        }
-        if byte_pos == w && char_idx < lengths.len() {
-            out.push(char_idx);
-        }
-    }
-    out
-}
-
 /// Splits any `Line` in `lines` exceeding [`A11Y_MAX_CHARS`] characters into linked chunks.
 #[doc(hidden)] pub fn chunk_lines(content: &str, lines: Vec<Line>) -> Vec<Line> {
     chunk_lines_with_pills(content, lines, &[])
@@ -133,7 +112,7 @@ fn push_chunked_line_with(
         .as_deref()
         .unwrap_or_else(|| content.get(line.range.clone()).unwrap_or_default());
     let (vis_full, vis_lens) = strip_trailing_break(full, &line.lengths);
-    let mut all_ws = full_word_starts(vis_full, vis_lens);
+    let mut all_ws: Vec<_> = rune_text::segmenter::word_start_indices(vis_full, vis_lens).collect();
     if !extra_starts.is_empty() {
         all_ws.extend(extra_starts.iter().copied().filter(|&i| i > 0 && i < vis_lens.len()));
         all_ws.sort_unstable();
