@@ -15,6 +15,26 @@ use crate::runtime::rest::shrink_clear;
 #[doc(hidden)] pub use handoff::{cancel_origin_springs, carry_live_bindings, sync_transition_motion};
 #[doc(hidden)] pub use retire::retire_removed_nodes;
 
+// A finished or reparented exit is freed after the normal tree delta was built.
+// Keep paint and accessibility in sync with every link that free_slot rewrites.
+fn free_exiting_slot(tree: &mut types::TreeState, slot: usize, delta: &mut types::CommitDelta) -> Node {
+    let links = tree.topo[slot];
+    if let Some(parent) = tree.node(slot).parent() {
+        delta.topo_changed.push(parent);
+        for sibling in [links.prev_sibling, links.next_sibling] {
+            if sibling != types::TOPO_NONE {
+                delta.topo_changed.push(sibling as usize);
+            }
+        }
+    }
+    let mut child = links.first_child;
+    while child != types::TOPO_NONE {
+        delta.topo_changed.push(child as usize);
+        child = tree.topo[child as usize].next_sibling;
+    }
+    tree.free_slot(slot)
+}
+
 #[derive(Clone, Copy)]
 struct FlexCollapse {
     horizontal: bool,

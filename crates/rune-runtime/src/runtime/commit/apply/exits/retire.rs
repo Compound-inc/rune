@@ -855,7 +855,7 @@ fn prepare_retiring_node(old: &mut Node, text: &mut TextSystem, old_box: rune_la
                         drop_unmounted(old, park, text, retreating_shadows, pruned);
                     }
                 } else if tree.is_alive(oi) {
-                    let old = tree.free_slot(oi);
+                    let old = free_exiting_slot(tree, oi, delta);
                     tree.node_index.remove(&old.id);
                     delta.removed.push(oi);
                     taffy.release_exiting_slots(std::iter::once((old.id.0, rune_layout::SlotId(oi as u32))));
@@ -907,7 +907,7 @@ fn prepare_retiring_node(old: &mut Node, text: &mut TextSystem, old_box: rune_la
                             take_undo_node(undo, undo_ref)
                         }
                     } else {
-                        let n = tree.free_slot(oi);
+                        let n = free_exiting_slot(tree, oi, delta);
                         tree.node_index.remove(&n.id);
                         need_compact_exiting = true;
                         n

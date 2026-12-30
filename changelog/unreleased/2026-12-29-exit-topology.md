@@ -1,0 +1,1 @@
+- **Virtual rows and exits.** Paint reuse now refreshes parent, sibling and child links when a commit drops or reparents a previously exiting element. This prevents stale row order during rapid scrolling.
