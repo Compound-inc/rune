@@ -1,0 +1,1 @@
+- The optional `rune/layout-size-lean` feature forwards `rune-layout/size-lean` so applications can let the optimizer choose when to inline layout helpers. Existing builds keep their inlining settings.

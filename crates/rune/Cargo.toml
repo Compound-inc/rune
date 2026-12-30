@@ -338,6 +338,8 @@ app-drag = ["full-runtime", "rune-runtime-paint/app-drag"]
 # `desktop-shell`; omit under `default-features = false` so Flex-only builds compile out the Grid
 # solver while keeping public `GridTrack`, `GridPlacement`, and `Display::Grid` APIs intact.
 css-grid = ["full-runtime", "rune-layout/css-grid"]
+# Allow size-oriented builds to leave layout helper inlining to the optimizer.
+layout-size-lean = ["rune-layout?/size-lean"]
 # Terminal cell-grid paint hook registration (`grid()` / `paint_grid`). Enabled by `default` and
 # `desktop-shell`; omit under `default-features = false` to skip registering
 # `GRID_PAINT_HOOK` while keeping public `Grid` / `GridRow` types intact.
