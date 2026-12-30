@@ -594,7 +594,7 @@ fn blur_allowed_read_tracks_retained_regions_across_splices_and_unmount() {
                     .view("panel-a", |s: &S, cx: &mut Cx<S>| {
                         let body = if s.a_read {
                             memo("ret-a-bp", 0u8, || {
-                                text(if cx.blur_allowed() { "a-on" } else { "a-off" }).key("a-lbl")
+                                text(if cx.blur_allowed() { "a-on" } else { "a-off" })
                             })
                         } else {
                             text(format!("a-p{}", s.phase)).key("a-lbl")
@@ -713,13 +713,13 @@ fn blur_allowed_read_tracks_retained_regions_across_splices_and_unmount() {
     });
     rt.frame(0.0);
     assert!(rt.core().blur_allowed_read());
+    assert_eq!(info(&rt.elements(), "ret-a-bp").text.as_deref(), Some("a-on"));
     assert!(rt.set_blur_policy(BlurPolicy::Disabled));
     assert!(rt.needs_commit());
     assert!(rt.stale());
     rt.frame(1.0 / 60.0);
     assert!(rt.core().blur_allowed_read());
-    let els_after = rt.elements();
-    assert_eq!(info(&els_after, "a-lbl").text.as_deref(), Some("a-off"));
+    assert_eq!(info(&rt.elements(), "ret-a-bp").text.as_deref(), Some("a-off"));
 
     // Unmounting region_a while it reads releases on the outer rebuild.
     rt.update(|s, _| s.mount_a = false);
