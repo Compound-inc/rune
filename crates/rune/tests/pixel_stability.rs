@@ -878,18 +878,19 @@ fn fling_touch_landing_motion_gate() {
     motion_gate::gate_rows(cells, &[]);
 }
 
+static GLIDE_RING: rune::Icon = rune::Icon {
+    name: "ring",
+    view: 16.0,
+    body: r#"<circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,
+};
+
 #[test]
 fn retargeting_a_label_preserves_its_glyph_phase_before_motion() {
-    static MARK: rune::Icon = rune::Icon {
-        name: "ring",
-        view: 16.0,
-        body: r#"<circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,
-    };
     fn view(x: &f32, _: &mut Cx<f32>) -> El {
         row().size(300.0, 80.0).child(
             row().key("card").absolute(*x, 10.0).min_w(96.0).h(46.0)
                 .motion(rune::Spring::new(0.3, 0.0)).center().pl(10.0).pr(14.0).gap(6.0).fill(Color::WHITE)
-                .child(rune::icon(&MARK, 22.0).key("mark").color(Color::BLACK))
+                .child(rune::icon(&GLIDE_RING, 22.0).key("mark").color(Color::BLACK))
                 .child(text("100%").key("zoom").font(rune::TextStyle::new(16.0, 450.0)).color(Color::BLACK)),
         )
     }
@@ -927,16 +928,11 @@ fn retargeting_a_label_preserves_its_glyph_phase_before_motion() {
 
 #[test]
 fn a_square_icon_keeps_its_mask_and_baseline_through_horizontal_layout_motion() {
-    static MARK: rune::Icon = rune::Icon {
-        name: "ring",
-        view: 16.0,
-        body: r#"<circle cx="8" cy="8" r="6.5" stroke="currentColor" stroke-width="1.5" fill="none"/>"#,
-    };
     fn view(x: &f32, _: &mut Cx<f32>) -> El {
         row().size(260.0, 80.0).child(
             row().key("button").absolute(*x, 10.375).size(40.0, 40.0).fill(Color::WHITE)
                 .motion(rune::Spring::new(0.3, 0.0)).center()
-                .child(rune::icon(&MARK, 22.0).key("mark").color(Color::BLACK)),
+                .child(rune::icon(&GLIDE_RING, 22.0).key("mark").color(Color::BLACK)),
         )
     }
     let icon = |rt: &Runtime<f32>| {
@@ -952,11 +948,10 @@ fn a_square_icon_keeps_its_mask_and_baseline_through_horizontal_layout_motion() 
         rt.frame(0.0);
         let start = icon(&rt);
         for (x, frames) in [(111.625, 12), (24.125, 120)] {
+            let before = icon(&rt);
             rt.update(|v, tx| { *v = x; tx.animated(); });
             rt.frame(0.0);
-            if x == 111.625 {
-                assert_eq!(icon(&rt), start, "before the first movement at {scale}×");
-            }
+            assert_eq!(icon(&rt), before, "retarget to {x} at {scale}×");
             for frame in 1..=frames {
                 rt.frame(1.0 / 120.0);
                 assert_eq!(icon(&rt).1, start.1, "scale={scale}, x={x}, frame={frame}");
