@@ -3238,6 +3238,7 @@ export function sync(
     const wantAppIme = !key && !!appIme;
     if (h.composing && ((key && key === h.key) || (wantAppIme && h.appIme))) return;
     const prevSyncGen = h.syncGen;
+    const previousMode = h.inputMode;
     const wasComposing = h.composing;
     h.syncGen += 1;
     const needsDomReset = !!h.imeNeedsDomReset;
@@ -3397,7 +3398,15 @@ export function sync(
         h.selection = nextSelection;
         if (editing && active !== h.field) activate(h);
         else if (active === h.canvas && !h.pendingFieldBlur) focusInput(h);
-        else {
+        else if (active === h.field && previousMode !== h.inputMode && h.inputMode !== 'none'
+            && !wasComposing && !h.pendingFieldBlur && coarse() && activeElementIn(h) === active) {
+            // Some phones choose the keyboard only on focus. Keep the blur inside sync and
+            // let a host that took focus during blur keep it.
+            active.blur();
+            const target = activeElementIn(h);
+            if (!h.disposed && (!target || target === document.body || target === document.documentElement)) focusInput(h);
+            else h.scheduleReconcile();
+        } else {
             if (h.field.inputMode !== h.inputMode) h.field.inputMode = h.inputMode;
             if (active === h.field) h.domFocused = true;
             reselect(h);

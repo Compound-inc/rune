@@ -1,0 +1,1 @@
+- **Web inputs switch keyboards on touch devices.** When a focused field changes its keyboard mode, Rune refocuses the active input so phones can pick up the new layout. It restores the selection and leaves focus alone during composition.

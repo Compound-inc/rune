@@ -4614,6 +4614,48 @@ test('macOS right-click armMenu flushes layout synchronously and does not suppre
     }
 });
 
+test('switching keyboards on a focused input refocuses once on touch and restores the selection', async () => {
+    for (const coarse of [false, true]) {
+        const { doc, canvas, events, h } = setup({ coarse });
+        try {
+            canvas.focus();
+            const modes = [];
+            h.input.onFocus = () => {
+                modes.push(h.input.inputMode);
+                h.input.setSelectionRange(0, 0);
+            };
+            const sync = mode => bridge.sync(h, 'code', '123', 0, 3, 1, false, true, mode, 'off');
+            sync('numeric');
+            sync('text');
+            sync('text');
+            await Promise.resolve();
+            assert.deepEqual(modes, coarse ? ['numeric', 'text'] : ['numeric']);
+            assert.equal(doc.activeElement, h.input);
+            assert.deepEqual([h.input.selectionStart, h.input.selectionEnd, h.input.selectionDirection], [1, 3, 'backward']);
+            assert.deepEqual(events, []);
+        } finally {
+            bridge.destroy(h);
+        }
+    }
+});
+
+test('a keyboard switch respects a host control that takes focus during blur', async () => {
+    const { doc, canvas, events, h } = setup({ coarse: true });
+    try {
+        const other = doc.createElement('button');
+        doc.body.append(other);
+        canvas.focus();
+        bridge.sync(h, 'code', '', 0, 0, 0, false, true, 'numeric', 'off');
+        h.input.addEventListener('blur', () => other.focus());
+        bridge.sync(h, 'code', '', 0, 0, 0, false, true, 'text', 'off');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        assert.equal(doc.activeElement, other);
+        assert.deepEqual(events, [{ kind: 'field_blur', key: 'code' }]);
+    } finally {
+        bridge.destroy(h);
+    }
+});
+
 test('semantic single-line inputMode/autofill use hidden <form> <input> and support paired credential autofill', () => {
     const { doc, canvas, events, h } = setup({ coarse: true });
     try {
