@@ -379,8 +379,10 @@ impl RuntimeCore {
         }
 
         // 9. Commit parked subtrees.
-        let park_now_s = self.memo_cold_clock();
-        self.commit.memo_reuse.commit_parked(kind == relayout::CommitKind::Rebuild, park_now_s, &mut taffy, &mut self.tree, &mut self.scene, &undo.overwritten_parked);
+        if memo_reuse::used() {
+            let park_now_s = self.memo_cold_clock();
+            self.commit.memo_reuse.commit_parked(kind == relayout::CommitKind::Rebuild, park_now_s, &mut taffy, &mut self.tree, &mut self.scene, &undo.overwritten_parked);
+        }
 
         // 10. Clear per-commit layout write tracking.
         taffy.clear_box_written();

@@ -502,7 +502,7 @@ impl RuntimeCore {
         if cold.pick_reads.is_empty() && cold.highlight_reads.is_empty() && cold.gpu_resource_reads.is_empty() {
             return false;
         }
-        self.run_pick_reads_cold(app, tx)
+        (cfg!(feature = "hot") || crate::el::used::deferred_read_used()) && self.run_pick_reads_cold(app, tx)
     }
 
     #[cold]

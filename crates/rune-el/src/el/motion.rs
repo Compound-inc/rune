@@ -554,7 +554,7 @@ impl El {
         /// [`motion`](Self::motion) sets one. Under Reduce Motion nothing is matched: the old one
         /// exits and the new one enters by their own transitions, in place.
         /// When two elements share an id in one tree, the last one in tree order is matched.
-        [cold(matched)] matched(id: impl Into<String>) => { rune_core::render_used::mark_layer_isolation(); Some(Rc::from(id.into())) };
+        [cold(matched)] matched(id: impl Into<String>) => { crate::el::used::mark_flight(); rune_core::render_used::mark_layer_isolation(); Some(Rc::from(id.into())) };
         /// Override the curve this [`matched`](Self::matched) element flies on, accepting any
         /// [`Anim`] (a spring, a timed [`Curve::tween`](crate::Curve::tween), or [`Anim::INSTANT`]).
         ///

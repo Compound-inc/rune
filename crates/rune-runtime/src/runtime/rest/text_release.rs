@@ -480,6 +480,7 @@ impl RuntimeCore {
     #[inline]
     #[doc(hidden)]
     pub fn capture_flights_from_tx(&mut self, tx: &mut crate::el::Tx) {
+        if !(cfg!(feature = "hot") || crate::el::used::flight_used()) { return; }
         if self.tree.has_released_text_layouts
             && tx
                 .cold()

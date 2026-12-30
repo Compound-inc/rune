@@ -58,6 +58,7 @@ impl El {
             && let Some(spec) = &mut self.text
         {
             crate::el::TextSpec::ensure_unsealed_isolates(spec);
+            crate::el::used::mark_live_text();
             spec.cold.live = Some(value.clone());
             spec.cold.live_reflow = reflow;
             #[cfg(debug_assertions)]

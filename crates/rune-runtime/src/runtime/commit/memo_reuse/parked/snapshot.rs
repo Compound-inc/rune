@@ -643,6 +643,7 @@ fn stage_candidates(
     commit_seq: u64,
     delta: &mut types::CommitDelta,
 ) {
+    if !super::super::used() { return; }
     let same_commit_retry = memo_reuse.park_staging_commit == Some(commit_seq);
     let outgoing_epoch = memo_reuse.committed_text_epoch;
     let epoch_changed = outgoing_epoch != incoming_text_epoch;

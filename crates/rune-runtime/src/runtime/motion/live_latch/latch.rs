@@ -99,7 +99,8 @@ impl timer_wake::FrameState {
                 let node = &nodes[i];
                 let seen = node.cold.get().and_then(|c| c.rare.get()).and_then(|r| r.live_text_seen);
                 node.cold.text_ref().map_or((false, false), |tn| {
-                    let dirty = tn.spec.cold.live.as_ref().is_some_and(|live| live.is_dirty(seen));
+                    let dirty = (cfg!(feature = "hot") || crate::el::used::live_text_used())
+                        && tn.spec.cold.live.as_ref().is_some_and(|live| live.is_dirty(seen));
                     (dirty, dirty && tn.spec.cold.live_reflow)
                 })
             };

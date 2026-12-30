@@ -16,13 +16,19 @@ use crate::Tx;
 }
 
 impl Tx {
+    #[inline]
+    fn flight_requests(&mut self) -> &mut crate::el::tx::TxCold {
+        crate::el::used::mark_flight();
+        self.cold_mut()
+    }
+
     /// Fly the visible text of an existing keyed field to a newly mounted keyed text node.
     /// The runtime captures the previous presentation and measures the live destination each
     /// frame, after row growth and scroll. Either side is a key unique in the view, or a key
     /// path such as `"msg-42/body"`: the `body` text whose nearest keyed ancestor is `msg-42`,
     /// so every row can reuse the same local keys.
     pub fn fly_text(&mut self, source: impl Into<String>, destination: impl Into<String>) {
-        self.cold_mut().text_flights.push((source.into(), destination.into()));
+        self.flight_requests().text_flights.push((source.into(), destination.into()));
     }
 
     /// Launch an element that mounts in this commit from where another element's text shows,
@@ -42,7 +48,7 @@ impl Tx {
     /// scrolls into place. The same spring releases that clearance as it lands.
     /// Non-positive or non-finite clearance uses the straight path.
     pub fn launch_rising(&mut self, source: impl Into<String>, destination: impl Into<String>, clearance: f32) {
-        self.cold_mut().launches.push(LaunchRequest {
+        self.flight_requests().launches.push(LaunchRequest {
             source: source.into(), target: destination.into(), gate: None, clearance,
         });
     }
@@ -52,7 +58,7 @@ impl Tx {
     /// misses under Reduce Motion). Lets captions such as `Pending` stay invisible while a bubble
     /// flies through their band and fade in cleanly the moment it settles — with zero timers.
     pub fn launch_gated(&mut self, source: impl Into<String>, destination: impl Into<String>, gate: crate::Live<f32>) {
-        self.cold_mut().launches.push(LaunchRequest {
+        self.flight_requests().launches.push(LaunchRequest {
             source: source.into(), target: destination.into(), gate: Some(gate), clearance: 0.0,
         });
     }
@@ -68,7 +74,7 @@ impl Tx {
         clearance: f32,
         gate: crate::Live<f32>,
     ) {
-        self.cold_mut().launches.push(LaunchRequest {
+        self.flight_requests().launches.push(LaunchRequest {
             source: source.into(), target: destination.into(), gate: Some(gate), clearance,
         });
     }
@@ -101,6 +107,7 @@ impl Tx {
 
 impl TextFlight {
     pub fn new(source_key: String, target_key: String, source: Rect, source_clip: [f32; 4], glyphs: Vec<Instance>, scale: f32, now: f64) -> Self {
+        crate::el::used::mark_text_flight();
         let mut progress = Animated::new(0.0).with_class(PropClass::Opacity);
         progress.animate_to(1.0, GROWTH, now);
         Self { source_key, target_key, source, source_clip, glyphs, scale,

@@ -669,6 +669,7 @@ impl El {
         live_rect([f32; 4] => Rect);
     }
     #[doc(hidden)] pub fn bind_live(&mut self, bound: crate::live::Bound) {
+        if bound.property.is_layout_size() { crate::el::used::mark_live_dimension(); }
         if let Some(old) = self.cold_mut().live.iter_mut().find(|b| b.property == bound.property) { *old = bound; }
         else { self.cold_mut().live.push(bound); }
     }

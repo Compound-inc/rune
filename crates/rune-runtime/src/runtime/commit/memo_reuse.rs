@@ -19,6 +19,12 @@ use super::*;
 #[doc(hidden)] pub use siblings::{FlatTarget, FlattenedSiblingSpan, SiblingSpanKey};
 #[doc(hidden)] pub use siblings::{SiblingReuse, attach_retained_sibling_plan, take_retained_sibling_candidate, try_reuse_sibling_range};
 
+// Virtual lists only record reusable flattened spans inside a memoized region.
+#[inline(always)]
+pub(super) fn used() -> bool {
+    cfg!(feature = "hot") || crate::el::used::memo_used()
+}
+
 /// Expected root style fields produced by `apply_scroll_x_child` (or untouched authored style when
 /// `parent_sx.is_none()`), checked on live memo reuse and parked splices so direct children of
 /// horizontal scroll viewports (`parent_sx.is_some()`) reuse/park soundly without altering

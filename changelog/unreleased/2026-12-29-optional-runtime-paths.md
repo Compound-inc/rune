@@ -1,0 +1,1 @@
+- **Smaller optimized apps.** Link-time optimization can now remove unused deferred queries, live text and size updates, matched transitions, text flights, and memoized subtree reuse. Hot reload keeps these paths available.

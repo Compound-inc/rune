@@ -630,7 +630,7 @@ impl RuntimeCore {
         }
         self.motion.set_live_latched(false);
         self.motion.or_non_text_fill_animating(prev_non_text_fill);
-        if tx.cold().is_some_and(|cold| !cold.highlight_reads.is_empty()) {
+        if tx.cold().is_some_and(|cold| !cold.highlight_reads.is_empty()) && (cfg!(feature = "hot") || crate::el::used::deferred_read_used()) {
             let _motion = StageGuard::enter(FrameStage::Motion);
             self.run_post_layout_highlight_reads(app, &mut tx);
         }

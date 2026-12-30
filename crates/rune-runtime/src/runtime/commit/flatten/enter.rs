@@ -137,10 +137,11 @@ pub(super) fn enter_node_prefix(
         parent_sx,
     } = at;
     let scale = t.scale;
-    let sx_eligible = el_ref.cold.list_disc.is_none()
+    let memo_used = memo_reuse::used();
+    let sx_eligible = memo_used && el_ref.cold.list_disc.is_none()
         && el_ref.vis.pixels.is_none()
         && el_ref.cold.live.is_empty();
-    let can_memo_sx = parent_sx.is_none() || sx_eligible;
+    let can_memo_sx = memo_used && (parent_sx.is_none() || sx_eligible);
     let sx_expect = sx_eligible.then(|| match parent_sx {
         None => memo_reuse::ScrollXRootExpect::from_style(&el_ref.style),
         Some(sx) => {

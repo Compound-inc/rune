@@ -886,11 +886,11 @@ impl RuntimeCore {
         }
 
         let mut flights_may_have_changed = !arrivals.is_empty() || self.motion.has_matched();
-        if flights_may_have_changed {
+        if flights_may_have_changed && (cfg!(feature = "hot") || crate::el::used::flight_used()) {
             self.match_elements_cold(&taffy, &old_scratch, &undo, &arrivals, tx, instant, old_fit_offset);
         }
         arrivals.clear();
-        if self.prepare_launch_text_layouts_tree(&mut taffy) {
+        if (cfg!(feature = "hot") || crate::el::used::flight_used()) && self.prepare_launch_text_layouts_tree(&mut taffy) {
             self.launch_elements_cold(&taffy, &old_scratch, &undo, tx, instant, now, tracing);
             flights_may_have_changed = true;
         }

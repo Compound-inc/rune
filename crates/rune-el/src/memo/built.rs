@@ -20,6 +20,7 @@ use crate::el::{ElColdSlotInner, ElFlags};
 impl BuiltRc {
     #[inline]
     #[doc(hidden)] pub fn new(built: Built) -> Self {
+        crate::el::used::mark_memo();
         Self(Rc::new(ElColdSlotInner::Memo(built)))
     }
 

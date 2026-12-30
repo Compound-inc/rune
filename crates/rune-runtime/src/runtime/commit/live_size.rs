@@ -102,7 +102,9 @@ impl RuntimeCore {
     /// Applies pending unsmoothed/tween `live_width` / `live_height` patches and
     /// `live_text_reflow` updates in place without running `view()`, flattening, or `apply()`.
     #[doc(hidden)] pub fn apply_live_sizes(&mut self, app: &dyn ViewDriver) -> LiveSizeResult {
-        if self.frame.live_size_patches.is_empty() && self.frame.live_text_reflows.is_empty() {
+        if (self.frame.live_size_patches.is_empty() && self.frame.live_text_reflows.is_empty())
+            || !(cfg!(feature = "hot") || crate::el::used::live_dimension_used() || crate::el::used::live_text_used())
+        {
             return LiveSizeResult::default();
         }
         let captured_reflow = self.edit.reflow_caret.is_none();
@@ -129,7 +131,7 @@ impl RuntimeCore {
     #[cold]
     #[inline(never)]
     #[doc(hidden)] pub fn apply_animated_live_sizes(&mut self, app: &dyn ViewDriver) -> LiveSizeResult {
-        if !self.frame.live_size_springs {
+        if !self.frame.live_size_springs || !(cfg!(feature = "hot") || crate::el::used::live_dimension_used()) {
             return LiveSizeResult::default();
         }
         let lists = self.node_lists();

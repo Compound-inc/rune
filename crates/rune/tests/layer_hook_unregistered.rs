@@ -348,6 +348,7 @@ const REGISTER_CASES: &[(&str, fn())] = &[
         let _ = col().virtual_grid(1, (32.0, 24.0), |_: &(), _| "tile".into(), |_, _| el());
         let _ = row().virtual_cols(1, 32.0, |_: &(), _| "col".into(), |_, _| el());
         assert!(!rune_el::el::used::growth_used());
+        assert!(!rune_el::el::used::memo_used());
     }),
     ("growth", || {
         assert!(!rune_el::el::used::growth_used());
@@ -535,6 +536,66 @@ const REGISTER_CASES: &[(&str, fn())] = &[
     }),
 ];
 
+fn run_optional_builders_case() {
+    use rune_el::el::used;
+
+    struct State {
+        active: bool,
+        width: rune::Live<f32>,
+        caption: rune::LiveText,
+    }
+
+    fn view(s: &State, _: &mut Cx<State>) -> El {
+        let tile = el().key("tile").size(80.0, 24.0).fill(Color::WHITE);
+        let root = col().size(240.0, 120.0);
+        if !s.active {
+            return root.child(tile);
+        }
+        root.child(tile.live_width(&s.width).matched("box"))
+            .child(text("caption").key("caption").size(180.0, 24.0).live_text(&s.caption))
+            .child(rune::memo("footer", 1, || text("footer").key("footer")))
+    }
+
+    let state = State { active: false, width: rune::Live::new(80.0), caption: rune::LiveText::new("one") };
+    let mut rt = Runtime::new(state, view, (240.0, 120.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert!(!used::deferred_read_used());
+    assert!(!used::flight_used());
+    assert!(!used::text_flight_used());
+    assert!(!used::live_dimension_used());
+    assert!(!used::live_text_used());
+    assert!(!used::memo_used());
+
+    rt.update(|_, tx| tx.read_layout("tile", |s: &mut State, rect, tx| {
+        assert_eq!(rect.unwrap()[2], 80.0);
+        s.active = true;
+        tx.instant();
+    }));
+    rt.frame(0.0);
+    assert!(rt.state.active);
+    assert!(used::deferred_read_used());
+    assert!(used::flight_used());
+    assert!(used::live_dimension_used());
+    assert!(used::live_text_used());
+    assert!(used::memo_used());
+
+    let commits = rt.stats.commits;
+    rt.state.width.set(96.0);
+    rt.state.caption.set("two");
+    rt.frame(1.0 / 60.0);
+    let elements = rt.elements();
+    let find = |key: &str| elements.iter().find(|e| e.key.as_deref() == Some(key)).unwrap();
+    assert_eq!(find("tile").rect[2], 96.0);
+    assert_eq!(find("caption").text.as_deref(), Some("two"));
+    assert_eq!(find("footer").text.as_deref(), Some("footer"));
+    assert_eq!(rt.stats.commits, commits);
+
+    assert!(!used::text_flight_used());
+    rt.update(|_, tx| tx.fly_text("caption", "footer"));
+    rt.frame(1.0 / 60.0);
+    assert!(used::text_flight_used());
+}
+
 fn run_child_case(case: &str) {
     assert!(
         !layer_effects_registered(),
@@ -542,6 +603,7 @@ fn run_child_case(case: &str) {
     );
     match case {
         "flat" => run_flat_case(),
+        "optional_builders" => run_optional_builders_case(),
         "effect_backdrop" => run_effect_case(case, |e| e.effect_backdrop(true)),
         "effect_bleed" => run_effect_case(case, |e| e.effect_bleed(4.0)),
         "effect_backdrop_bounded" => run_effect_case(case, |e| e.effect_backdrop_bounded(true)),
@@ -588,6 +650,7 @@ fn layer_effects_hook_isolation_matrix() {
 
     let scenario_cases = [
         "flat",
+        "optional_builders",
         "effect_backdrop",
         "effect_bleed",
         "effect_backdrop_bounded",

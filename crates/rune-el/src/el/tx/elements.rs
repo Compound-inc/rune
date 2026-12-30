@@ -67,7 +67,7 @@ impl Tx {
         let f: ElementsReadFn = Box::new(move |s, elements, tx| {
             if let Some(s) = s.cast::<S>() { f(s, elements, tx); }
         });
-        self.cold_mut().pick_reads.push(PickRead::Elements { f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Elements { f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// [`Self::read_elements`] delivering the active state via [`StateAccess`] so non-generic
@@ -80,7 +80,7 @@ impl Tx {
     ) {
         crate::el::used::mark_elements_read();
         let f: ElementsReadFn = Box::new(move |s, elements, tx| f(StateAccess::new(s), elements, tx));
-        self.cold_mut().pick_reads.push(PickRead::Elements { f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Elements { f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// Read the last commit's rebuilt/repainted element paths and the last presented frame's
@@ -114,7 +114,7 @@ impl Tx {
         let f: FrameDamageReadFn = Box::new(move |s, damage, tx| {
             if let Some(s) = s.cast::<S>() { f(s, damage, tx); }
         });
-        self.cold_mut().pick_reads.push(PickRead::FrameDamage { f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::FrameDamage { f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// [`Self::read_frame_damage`] delivering the active state via [`StateAccess`] so non-generic
@@ -124,7 +124,7 @@ impl Tx {
         f: impl FnOnce(StateAccess<'_>, &FrameDamage, &mut Tx) + 'static,
     ) {
         let f: FrameDamageReadFn = Box::new(move |s, damage, tx| f(StateAccess::new(s), damage, tx));
-        self.cold_mut().pick_reads.push(PickRead::FrameDamage { f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::FrameDamage { f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// Read the renderer's current GPU texture and buffer byte totals broken down by
@@ -142,7 +142,7 @@ impl Tx {
         let f: GpuResourcesReadFn = Box::new(move |s, usage, tx| {
             if let Some(s) = s.cast::<S>() { f(s, usage, tx); }
         });
-        self.cold_mut().gpu_resource_reads.push(GpuResourcesRead::new(f));
+        self.read_requests().gpu_resource_reads.push(GpuResourcesRead::new(f));
     }
 
     /// [`Self::read_gpu_resources`] delivering the active state via [`StateAccess`] so non-generic
@@ -152,7 +152,7 @@ impl Tx {
         f: impl FnOnce(StateAccess<'_>, Option<crate::render::GpuResourceUsage>, &mut Tx) + 'static,
     ) {
         let f: GpuResourcesReadFn = Box::new(move |s, usage, tx| f(StateAccess::new(s), usage, tx));
-        self.cold_mut().gpu_resource_reads.push(GpuResourcesRead::new(f));
+        self.read_requests().gpu_resource_reads.push(GpuResourcesRead::new(f));
     }
 
     /// Releases the renderer's retained full-window partial-damage `"last frame"` texture without
@@ -241,7 +241,7 @@ impl Tx {
         f: crate::runtime::web_export::StaticHtmlReadFn,
     ) {
         crate::el::used::mark_static_html_snapshot();
-        self.cold_mut()
+        self.read_requests()
             .pick_reads
             .push(PickRead::StaticHtml { opts, f: Rc::new(Cell::new(Some(f))) });
     }

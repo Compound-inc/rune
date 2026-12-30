@@ -54,7 +54,7 @@ impl Tx {
         let f: LayoutReadFn = Box::new(move |s, rect, tx| {
             if let Some(s) = s.cast::<S>() { f(s, rect, tx); }
         });
-        self.cold_mut().pick_reads.push(PickRead::Layout { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Layout { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// [`Self::read_layout`] delivering the active state via [`StateAccess`] so non-generic
@@ -67,7 +67,7 @@ impl Tx {
         f: impl FnOnce(StateAccess<'_>, Option<[f32; 4]>, &mut Tx) + 'static,
     ) {
         let f: LayoutReadFn = Box::new(move |s, rect, tx| f(StateAccess::new(s), rect, tx));
-        self.cold_mut().pick_reads.push(PickRead::Layout { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Layout { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// Read the rect `[x, y, w, h]` in window points and the effective opacity (ancestors
@@ -82,7 +82,7 @@ impl Tx {
         let f: PresentedReadFn = Box::new(move |s, drawn, tx| {
             if let Some(s) = s.cast::<S>() { f(s, drawn, tx); }
         });
-        self.cold_mut().pick_reads.push(PickRead::Presented { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Presented { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// [`Self::read_presented`] delivering the active state via [`StateAccess`] so non-generic
@@ -95,7 +95,7 @@ impl Tx {
         f: impl FnOnce(StateAccess<'_>, Option<([f32; 4], f32)>, &mut Tx) + 'static,
     ) {
         let f: PresentedReadFn = Box::new(move |s, drawn, tx| f(StateAccess::new(s), drawn, tx));
-        self.cold_mut().pick_reads.push(PickRead::Presented { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Presented { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// Read the trailing visual caret rect `[x, y, w, h]` in window points of the last grapheme
@@ -114,7 +114,7 @@ impl Tx {
         let f: LayoutReadFn = Box::new(move |s, rect, tx| {
             if let Some(s) = s.cast::<S>() { f(s, rect, tx); }
         });
-        self.cold_mut().pick_reads.push(PickRead::RevealCaret { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::RevealCaret { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// [`Self::read_reveal_caret`] delivering the active state via [`StateAccess`] so non-generic
@@ -127,7 +127,7 @@ impl Tx {
         f: impl FnOnce(StateAccess<'_>, Option<[f32; 4]>, &mut Tx) + 'static,
     ) {
         let f: LayoutReadFn = Box::new(move |s, rect, tx| f(StateAccess::new(s), rect, tx));
-        self.cold_mut().pick_reads.push(PickRead::RevealCaret { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::RevealCaret { key: key.into(), f: Rc::new(Cell::new(Some(f))) });
     }
 
     /// Read the post-layout geometry of keyed [`TextHighlight`](crate::TextHighlight) ranges
@@ -216,7 +216,7 @@ impl Tx {
                     f(s, batch, tx);
                 }
             });
-        self.cold_mut().highlight_reads.push(HighlightReadRequest::new(query, cb));
+        self.read_requests().highlight_reads.push(HighlightReadRequest::new(query, cb));
     }
 
     /// [`Self::read_highlights_after_layout_with`] delivering the active state via
@@ -231,6 +231,6 @@ impl Tx {
     ) {
         let cb: crate::runtime::selection::highlight_reads::HighlightReadFn =
             Box::new(move |s, batch, tx| f(StateAccess::new(s), batch, tx));
-        self.cold_mut().highlight_reads.push(HighlightReadRequest::new(query, cb));
+        self.read_requests().highlight_reads.push(HighlightReadRequest::new(query, cb));
     }
 }

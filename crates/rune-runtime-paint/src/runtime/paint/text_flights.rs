@@ -233,7 +233,7 @@ impl PaintStateTextFlightsExt for state::PaintState {
         reduced: bool,
         viewport: (f32, f32),
     ) -> bool {
-        if flights.is_empty() {
+        if flights.is_empty() || !(cfg!(feature = "hot") || crate::el::used::text_flight_used()) {
             return false;
         }
         self.draw_text_flights_cold(flights, tree, geom, scene, text, images, instances, s, now, reduced, viewport)

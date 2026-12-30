@@ -335,7 +335,7 @@ impl RuntimeCore {
     /// queued on `tx`, against the current (pre-commit) node tree.
     #[doc(hidden)] pub fn capture_highlight_read_anchors(&mut self, tx: &mut Tx) {
         let Some(cold) = tx.cold() else { return };
-        if cold.highlight_reads.is_empty() {
+        if cold.highlight_reads.is_empty() || !(cfg!(feature = "hot") || crate::el::used::deferred_read_used()) {
             return;
         }
         let mut uncaptured = 0usize;

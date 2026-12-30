@@ -156,47 +156,47 @@ impl Tx {
 
     #[inline(never)]
     fn push_pick_element(&mut self, within: Option<String>, x: f32, y: f32, pick: crate::Pick, f: PickFn) {
-        self.cold_mut().pick_reads.push(PickRead::Element { within, x, y, pick, f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Element { within, x, y, pick, f: Rc::new(Cell::new(Some(f))) });
     }
 
     #[inline(never)]
     fn push_pick_stack(&mut self, within: Option<String>, x: f32, y: f32, pick: crate::Pick, f: PickStackFn) {
-        self.cold_mut().pick_reads.push(PickRead::Stack { within, x, y, pick, f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Stack { within, x, y, pick, f: Rc::new(Cell::new(Some(f))) });
     }
 
     #[inline(never)]
     fn push_text_offset(&mut self, key: String, x: f32, y: f32, f: TextOffsetFn) {
-        self.cold_mut().pick_reads.push(PickRead::TextOffset { key, x, y, f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::TextOffset { key, x, y, f: Rc::new(Cell::new(Some(f))) });
     }
 
     #[inline(never)]
     fn push_text_at_in(&mut self, within: String, x: f32, y: f32, nearest: bool, f: TextHitFn) {
-        self.cold_mut().pick_reads.push(PickRead::TextAtIn { within, x, y, nearest, f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::TextAtIn { within, x, y, nearest, f: Rc::new(Cell::new(Some(f))) });
     }
 
     #[inline(never)]
     fn push_text_offset_on_edge_line(&mut self, key: String, top: bool, x: f32, f: TextOffsetFn) {
-        self.cold_mut().pick_reads.push(PickRead::TextOffsetOnEdgeLine { key, top, x, f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::TextOffsetOnEdgeLine { key, top, x, f: Rc::new(Cell::new(Some(f))) });
     }
 
     #[inline(never)]
     fn push_text_line(&mut self, key: String, byte: usize, f: TextLineFn) {
-        self.cold_mut().pick_reads.push(PickRead::TextLine { key, byte, f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::TextLine { key, byte, f: Rc::new(Cell::new(Some(f))) });
     }
 
     #[inline(never)]
     fn push_read_anchor(&mut self, key: String, f: AnchorReadFn) {
-        self.cold_mut().pick_reads.push(PickRead::Anchor { key, f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Anchor { key, f: Rc::new(Cell::new(Some(f))) });
     }
 
     #[inline(never)]
     fn push_read_anchors(&mut self, key: String, limit: usize, f: AnchorsReadFn) {
-        self.cold_mut().pick_reads.push(PickRead::Anchors { key, limit, f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::Anchors { key, limit, f: Rc::new(Cell::new(Some(f))) });
     }
 
     #[inline(never)]
     fn push_read_scroll_offset(&mut self, key: String, f: ScrollOffsetReadFn) {
-        self.cold_mut().pick_reads.push(PickRead::ScrollOffset { key, f: Rc::new(Cell::new(Some(f))) });
+        self.read_requests().pick_reads.push(PickRead::ScrollOffset { key, f: Rc::new(Cell::new(Some(f))) });
     }
 
     #[inline] fn pick_read<S: 'static>(&mut self, within: Option<String>, x: f32, y: f32, pick: crate::Pick, f: impl FnOnce(&mut S, Option<crate::Picked>, &mut Tx) + 'static) {

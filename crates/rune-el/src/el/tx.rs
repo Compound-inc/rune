@@ -222,6 +222,12 @@ impl Tx {
         self.cold.get_or_insert_with(Box::default)
     }
 
+    #[inline]
+    fn read_requests(&mut self) -> &mut TxCold {
+        crate::el::used::mark_deferred_read();
+        self.cold_mut()
+    }
+
     /// Takes one of the requests few handlers make, leaving its default, without boxing them
     /// when none was made.
     #[doc(hidden)] pub fn take_cold<T: Default>(&mut self, field: impl FnOnce(&mut TxCold) -> &mut T) -> T {

@@ -82,6 +82,31 @@ static USED_RETAINED_REGION: AtomicBool = AtomicBool::new(false);
     }
 }
 
+// Builders and runtime readers live in separate crates. Give each optional path
+// its own one-way flag so LTO can fold unused paths away independently.
+macro_rules! usage_flag {
+    ($flag:ident, $mark:ident, $used:ident) => {
+        static $flag: AtomicBool = AtomicBool::new(false);
+
+        #[inline(always)]
+        pub(crate) fn $mark() {
+            $flag.store(true, Ordering::Release);
+        }
+
+        #[inline(always)]
+        #[doc(hidden)] pub fn $used() -> bool {
+            $flag.load(Ordering::Acquire)
+        }
+    };
+}
+
+usage_flag!(USED_DEFERRED_READ, mark_deferred_read, deferred_read_used);
+usage_flag!(USED_FLIGHT, mark_flight, flight_used);
+usage_flag!(USED_LIVE_DIMENSION, mark_live_dimension, live_dimension_used);
+usage_flag!(USED_LIVE_TEXT, mark_live_text, live_text_used);
+usage_flag!(USED_MEMO, mark_memo, memo_used);
+usage_flag!(USED_TEXT_FLIGHT, mark_text_flight, text_flight_used);
+
 #[inline(always)]
 pub(super) fn mark_growth() {
     USED_GROWTH.store(true, Ordering::Release);

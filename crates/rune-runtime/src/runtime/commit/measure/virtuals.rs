@@ -89,7 +89,7 @@ impl Measurement<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn window_tree_axis(&mut self, el: &mut El, parent: &str, index: usize, scroll: AxisScrollCtx<'_>, tx: &Tx, force_all: bool, bounds_xy: (f32, f32), inert: bool, disabled: bool, selection_off: bool, freeze_while_selected: bool, in_secure: bool, group: Option<&str>, parent_sx: bool, keep_windows: bool, in_region: bool, parent_flow: crate::el::Flow) {
+    fn window_tree_axis(&mut self, el: &mut El, parent: &str, index: usize, scroll: AxisScrollCtx<'_>, tx: &Tx, force_all: bool, bounds_xy: (f32, f32), inert: bool, disabled: bool, selection_off: bool, freeze_while_selected: bool, in_secure: bool, group: Option<&str>, _parent_sx: bool, keep_windows: bool, in_region: bool, parent_flow: crate::el::Flow) {
         if !el.flags.has(ElFlags::HAS_VIRTUAL) {
             return;
         }
@@ -101,8 +101,8 @@ impl Measurement<'_> {
         let scroll = scroll.enter_el(el, growth_link.as_ref(), el_instant);
         // A memo reused whole (live or warm-parked) whose lists mount what the last commit did
         // stays a placeholder, so flattening reuses or warm-splices its nodes, rows included.
-        let _ = parent_sx;
-        if keep_windows && self.keeps_windows(el, &path, scroll, tx, force_all, bounds_xy, group, parent_flow, in_secure) {
+        let memo_used = memo_reuse::used();
+        if memo_used && keep_windows && self.keeps_windows(el, &path, scroll, tx, force_all, bounds_xy, group, parent_flow, in_secure) {
             return;
         }
         let memo_region = el
@@ -111,7 +111,7 @@ impl Measurement<'_> {
             .or_else(|| el.cold.get().and_then(|c| c.expanded_memo.as_deref()))
             .map(|b| b.region);
         let had_memo = el.cold.has_memo();
-        let root_matches = el.memo_built().is_some_and(|b| memo_reuse::same_root_el(el, b, false));
+        let root_matches = memo_used && el.memo_built().is_some_and(|b| memo_reuse::same_root_el(el, b, false));
         el.expand_memo();
         // Caller-applied modifiers on a memo root (e.g. `.opacity(..)` or `.py(..)` on a region
         // whose root is a `virtual_rows` list) must not be recorded as the memo's canonical slice.
@@ -132,7 +132,7 @@ impl Measurement<'_> {
         let is_virtual_items = el.cold.virtual_items.is_some();
         if let Some(estimate) = el.cold.virtual_estimate {
             assert!(!is_virtual_items, "element at {path:?} cannot combine `.virtual_items(..)` with `.virtualize(..)` / `.virtual_rows(..)`");
-            let can_flat_list = in_region && (!had_memo || root_matches);
+            let can_flat_list = memo_used && in_region && (!had_memo || root_matches);
             if keep_windows && can_flat_list && self.keeps_list_window(el, &path, estimate, scroll, bound_w, tx, force_all, group, flow, in_secure) {
                 return;
             }
