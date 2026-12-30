@@ -268,7 +268,7 @@ impl PaintLeafTextInner for RuntimeCore {
         } else {
             self.paint_block_and_line_fills(&leaf);
             self.paint_text_field(&mut leaf);
-            {
+            let light_hinting = {
                 let n = self.tree.node(i);
                 let (Some(spec), Some(laid)) = (&n.text(), &n.text_layout()) else {
                     self.text.set_emit(crate::text::outline::Emit::Atlas);
@@ -280,7 +280,8 @@ impl PaintLeafTextInner for RuntimeCore {
                 {
                     self.paint.text_rows.insert(n.id, (leaf.rows.start, leaf.rows.end));
                 }
-            }
+                rune_text::HAS_AUTOHINT && spec.cold.get().is_some_and(|c| c.light_hinting())
+            };
             let deco = self.prepare_text_decorations(&leaf, &link_fx, opening.is_some());
             if let Some(base) = deco && opening.is_none() {
                 self.paint_text_decorations(&mut leaf, base, None);
@@ -290,7 +291,16 @@ impl PaintLeafTextInner for RuntimeCore {
                 super::SelRanges::Unsorted(r) => self.paint_selectable_text(&mut leaf, r, mark_ranges),
                 super::SelRanges::Sorted(r) => self.paint_selectable_text_sorted(&mut leaf, r, mark_ranges),
             }
+            // These two modes share gamma, atlas format and pen phases. Leave the app's
+            // requested smoothing and its LCD fallback policy untouched.
+            let smoothing = self.text.smoothing;
+            if light_hinting && smoothing == crate::text::FontSmoothing::WindfoilChromium
+                && self.text.font_smoothing() == smoothing
+            {
+                self.text.smoothing = crate::text::FontSmoothing::LightHinting;
+            }
             self.paint_text_glyphs(&leaf, &link_fx, opening.as_mut(), glyph_count);
+            self.text.smoothing = smoothing;
             if let (Some(base), Some(open)) = (deco, &opening) {
                 // Only the glyph pass knows each word's ink. Keep the foreground
                 // in the unused quad-cache scratch while painting its underlay.

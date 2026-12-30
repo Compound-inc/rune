@@ -48,9 +48,8 @@ use super::{LineFill, TextShadow, TextSpec, TextStroke};
     /// Set exclusively by [`TextSpec::conceal`] once `content` has been wiped and replaced with
     /// Rune's static bullet mask; cleared on any content replacement.
     #[doc(hidden)] pub secure_concealed: bool,
-    /// Preserves [`El::drag_selection`](crate::El::drag_selection)`(false)` when a read-only
-    /// selectable `text_input` is demoted to a selectable [`TextSpec`] leaf.
-    #[doc(hidden)] pub no_drag_selection: bool,
+    /// Cold text options share one byte so common labels still fit in 80 bytes.
+    #[doc(hidden)] pub options: u8,
     /// Resolved non-secure content language stamped during flatten (`El::lang`).
     #[doc(hidden)] pub lang: Option<crate::text::Language>,
     /// Pending authored bidi isolates (`El::isolate`), boxed out-of-line so `TextCold` stays
@@ -171,7 +170,7 @@ impl Clone for TextCold {
             mono_tab_columns: self.mono_tab_columns,
             secure_revealed: self.secure_revealed,
             secure_concealed: self.secure_concealed,
-            no_drag_selection: self.no_drag_selection,
+            options: self.options,
             lang: self.lang,
             isolates: self.isolates.clone(),
         }
@@ -255,6 +254,26 @@ impl Clone for TextExtra {
 }
 
 impl TextCold {
+    const NO_DRAG_SELECTION: u8 = 1;
+    const LIGHT_HINTING: u8 = 1 << 1;
+
+    /// Preserves [`El::drag_selection`](crate::El::drag_selection)`(false)` when a read-only
+    /// selectable `text_input` is demoted to a selectable [`TextSpec`] leaf.
+    #[inline]
+    #[doc(hidden)] pub fn no_drag_selection(&self) -> bool { self.options & Self::NO_DRAG_SELECTION != 0 }
+
+    #[inline]
+    #[doc(hidden)] pub fn set_no_drag_selection(&mut self, disabled: bool) {
+        if disabled { self.options |= Self::NO_DRAG_SELECTION; }
+        else { self.options &= !Self::NO_DRAG_SELECTION; }
+    }
+
+    #[inline]
+    #[doc(hidden)] pub fn light_hinting(&self) -> bool { self.options & Self::LIGHT_HINTING != 0 }
+
+    #[inline]
+    pub(crate) fn enable_light_hinting(&mut self) { self.options |= Self::LIGHT_HINTING; }
+
     /// Whether any per-source-line layout override has a negative horizontal offset (outdent).
     #[inline]
     #[doc(hidden)] pub fn has_negative_line_layout(&self) -> bool {
@@ -296,7 +315,7 @@ impl Empty for TextCold {
         mono_tab_columns: crate::text::DEFAULT_MONO_TAB_COLUMNS,
         secure_revealed: false,
         secure_concealed: false,
-        no_drag_selection: false,
+        options: 0,
         lang: None,
         isolates: None,
     };

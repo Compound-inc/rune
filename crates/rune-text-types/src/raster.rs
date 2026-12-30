@@ -268,6 +268,10 @@ pub enum FontSmoothing {
     /// blended channel by channel, as Chromium draws text on an opaque background. Inside layers,
     /// and where the GPU can't blend that way, it draws as `DirectWrite`.
     ClearType,
+    /// Effective mode for straight text that requests `El::light_hinting`. Kept out of
+    /// `ALL` because it is a leaf override of `WindfoilChromium`, not a global preference.
+    #[doc(hidden)]
+    LightHinting,
 }
 
 impl Default for FontSmoothing {
@@ -356,7 +360,7 @@ impl FontSmoothing {
         let chromium = |coverage, hint, whole_pens| Look { macos_weight: false, coverage, hint, whole_pens };
         Some(match self {
             FontSmoothing::Windfoil => Look { macos_weight: true, coverage: Coverage::Box, hint: OutlineHint::CoreGraphics, whole_pens: false },
-            FontSmoothing::WindfoilChromium => chromium(Coverage::Box, OutlineHint::DirectWrite, false),
+            FontSmoothing::WindfoilChromium | FontSmoothing::LightHinting => chromium(Coverage::Box, OutlineHint::DirectWrite, false),
             FontSmoothing::Slug => chromium(Coverage::Slug, OutlineHint::None, false),
             FontSmoothing::HintedGpu => chromium(Coverage::Box, OutlineHint::Auto, false),
             FontSmoothing::Hinted => chromium(Coverage::Box, OutlineHint::Auto, true),
@@ -375,6 +379,7 @@ impl FontSmoothing {
             FontSmoothing::HintedGpu => 3,
             FontSmoothing::Hinted => 4,
             FontSmoothing::WindfoilRgb => 5,
+            FontSmoothing::LightHinting => 6,
             FontSmoothing::On | FontSmoothing::Off | FontSmoothing::DirectWrite | FontSmoothing::ClearType => return None,
         };
         Some(WINDFOIL_KEY | n)

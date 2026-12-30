@@ -12,6 +12,8 @@ mod diagram;
 pub mod fill;
 #[doc(hidden)]
 pub mod lanes;
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+mod light;
 mod path;
 #[doc(hidden)]
 pub mod store;
@@ -85,6 +87,8 @@ pub struct Outline {
     /// The font's own TrueType hints along both X and Y axes (`rune_font::HintMode::Mono`,
     /// without v40 backward compatibility), keeping vertical stems crisp in grayscale masks.
     Mono(f32),
+    /// Fit measured vertical zones only on a face without TrueType instructions.
+    Light(f32),
 }
 
 impl Hinting {
@@ -96,6 +100,7 @@ impl Hinting {
             Hinting::Auto(ppem) => 1 << 32 | u64::from(ppem.to_bits()),
             Hinting::Vertical(ppem) => 2 << 32 | u64::from(ppem.to_bits()),
             Hinting::Mono(ppem) => 3 << 32 | u64::from(ppem.to_bits()),
+            Hinting::Light(ppem) => 4 << 32 | u64::from(ppem.to_bits()),
         }
     }
 
@@ -110,6 +115,7 @@ impl Hinting {
             1 => Hinting::Auto(ppem),
             2 => Hinting::Vertical(ppem),
             3 => Hinting::Mono(ppem),
+            4 => Hinting::Light(ppem),
             _ => Hinting::None,
         }
     }
@@ -367,6 +373,10 @@ pub fn extract_commands_into(
             hinted_into(font, id, index, coords, glyph, ppem, HintKind::Auto, commands, location, glyph_scratch)?;
             Some(upem as f64 / ppem as f64)
         }
+        Hinting::Light(ppem) => {
+            hinted_into(font, id, index, coords, glyph, ppem, HintKind::Light, commands, location, glyph_scratch)?;
+            Some(upem as f64 / ppem as f64)
+        }
         Hinting::Vertical(ppem) => {
             hinted_into(font, id, index, coords, glyph, ppem, HintKind::Vertical, commands, location, glyph_scratch)?;
             Some(upem as f64 / ppem as f64)
@@ -389,6 +399,8 @@ pub enum HintKind {
     TrueType,
     /// FreeType's light autohint.
     Auto,
+    /// Align measured blue zones only, with an unhinted fallback.
+    Light,
     /// TrueType v40 interpreter, vertical-only (DirectWrite natural mode).
     Vertical,
     /// Full X and Y TrueType hinting (`rune_font::HintMode::Mono`) for grayscale masks.
@@ -444,7 +456,7 @@ pub fn web_hinting_options(kind: HintKind, has_glyf: bool, has_hinting: bool) ->
         HintKind::TrueType => Some(HintMode::SmoothLcd),
         HintKind::Mono => Some(HintMode::Mono),
         HintKind::Vertical => Some(HintMode::Vertical),
-        HintKind::Auto => None,
+        HintKind::Auto | HintKind::Light => None,
     }
 }
 
@@ -468,7 +480,7 @@ fn hinting_options(kind: HintKind, font: &FontRef<'_>, has_glyf: bool) -> Option
             }
         }
         HintKind::Vertical => HintMode::Vertical,
-        HintKind::Auto => HintMode::AutoLight,
+        HintKind::Auto | HintKind::Light => HintMode::AutoLight,
     })
 }
 
@@ -542,7 +554,17 @@ fn hinted_into(
         let last = kept.len() - 1;
         kept[at..].rotate_left(1);
         let mut pen = Pen(commands);
-        outline_glyph_hinted(font, &kept[last].1, gid, glyph_scratch, &mut pen).ok()?;
+        let instance = &kept[last].1;
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        if kind == HintKind::Light {
+            let scale = ppem / f32::from(instance.units_per_em());
+            font.outline_glyph_scaled(gid, instance.coords(), scale, glyph_scratch, &mut pen).ok()?;
+            if let Some(grid) = instance.autohint_metrics().and_then(light::Grid::new) {
+                grid.fit(commands);
+            }
+            return Some(());
+        }
+        outline_glyph_hinted(font, instance, gid, glyph_scratch, &mut pen).ok()?;
         Some(())
     })
 }
@@ -677,6 +699,8 @@ mod tests {
             Hinting::None,
             Hinting::TrueType(13.0),
             Hinting::Auto(13.0),
+            Hinting::Light(13.0),
+            Hinting::Light(12.5),
             Hinting::Vertical(13.0),
             Hinting::Mono(13.0),
             Hinting::Mono(12.5),

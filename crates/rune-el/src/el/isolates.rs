@@ -544,7 +544,7 @@ impl TextSpec {
             mono_tab_columns,
             secure_revealed,
             secure_concealed,
-            no_drag_selection,
+            options,
             lang,
             isolates: _,
         } = cold;
@@ -560,7 +560,7 @@ impl TextSpec {
             mono_tab_columns: *mono_tab_columns,
             secure_revealed: *secure_revealed,
             secure_concealed: *secure_concealed,
-            no_drag_selection: *no_drag_selection,
+            options: *options,
             lang: *lang,
             isolates: None,
         };

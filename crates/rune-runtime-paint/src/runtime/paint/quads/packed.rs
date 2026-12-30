@@ -443,6 +443,7 @@ fn intern_style(
         FontSmoothing::Windfoil
         | FontSmoothing::WindfoilChromium
         | FontSmoothing::Slug
+        | FontSmoothing::LightHinting
         | FontSmoothing::HintedGpu
         | FontSmoothing::Hinted
         | FontSmoothing::WindfoilRgb => Some(true),

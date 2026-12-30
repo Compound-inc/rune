@@ -127,3 +127,23 @@ fn cjk_grayscale_and_lcd_cache_keys_do_not_collide() {
         assert_eq!(smoothing_from_key_tag(tag), Some(smoothing));
     }
 }
+
+#[test]
+fn light_hinting_is_private_to_plain_faces_and_uses_its_own_masks() {
+    let font = empty_font();
+    let mode = FontSmoothing::LightHinting;
+    let tag = mode.outline_key().unwrap();
+    assert_eq!(smoothing_from_key_tag(tag), Some(mode));
+    for existing in FontSmoothing::ALL {
+        assert_ne!(existing.outline_key(), Some(tag));
+    }
+    for ppem in [12., 18.5, 28.] {
+        assert_eq!(outline_hinting(mode, FaceKind::Plain, &font, ppem), outline::Hinting::Light(ppem));
+        for kind in [FaceKind::Cjk, FaceKind::Hinted] {
+            assert_eq!(
+                outline_hinting(mode, kind, &font, ppem),
+                outline_hinting(FontSmoothing::WindfoilChromium, kind, &font, ppem)
+            );
+        }
+    }
+}

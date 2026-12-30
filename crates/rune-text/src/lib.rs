@@ -9,6 +9,10 @@
 //! a cached layout of the same text and style rather than shaping it again; glyph keys include
 //! the run's variation coordinates, so one variable font serves every weight.
 
+/// Whether the native light autohinter is present in this build.
+#[doc(hidden)]
+pub const HAS_AUTOHINT: bool = cfg!(all(feature = "autohint", not(all(target_arch = "wasm32", target_os = "unknown"))));
+
 #[cfg(feature = "text-full")]
 use {
     fonts::collection::{FamilyId, FontCollection as Collection},

@@ -502,6 +502,10 @@ impl El {
             TextSpec::ensure_unsealed_isolates(t);
             t.cold.advance_in = Some((run.clone(), at));
         };
+        /// Fit unhinted glyphs to the vertical pixel grid without changing advances or
+        /// line breaks. Applies to straight text with `WindfoilChromium` smoothing and the
+        /// `autohint` feature on native targets. Other smoothing modes stay as requested.
+        [text(t)] light_hinting() => t.cold.enable_light_hinting();
     }
 
     #[cold]
@@ -685,3 +689,6 @@ mod tests {
         assert!(!list.cold.virtual_selection_skip_eager);
     }
 }
+
+#[cfg(test)]
+mod light_hinting_tests;

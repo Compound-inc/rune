@@ -480,6 +480,7 @@ fn smoothing_from_key_tag(tag: u8) -> Option<FontSmoothing> {
         3 => FontSmoothing::HintedGpu,
         4 => FontSmoothing::Hinted,
         5 => FontSmoothing::WindfoilRgb,
+        6 => FontSmoothing::LightHinting,
         _ => return None,
     })
 }
@@ -637,6 +638,8 @@ fn outline_hinting_with(
     let look = smoothing.look().map(|l| l.hint);
     let hint = if look == Some(coretext_match::OutlineHint::Auto) {
         outline::Hinting::Auto(ppem)
+    } else if smoothing == FontSmoothing::LightHinting && kind == FaceKind::Plain {
+        outline::Hinting::Light(ppem)
     } else if kind == FaceKind::Cjk && ppem <= CJK_HINT_MAX {
         if smoothing.lcd() || ppem > CJK_MONO_HINT_MAX {
             outline::Hinting::TrueType(ppem)
