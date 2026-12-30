@@ -547,6 +547,7 @@ impl RuntimeCore {
     /// `InlineIcon::help`) or inline image with a tooltip (`InlineImage::help`): its pill's index
     /// and its box in window points (x0, y0, x1, y1), for border box `rect`.
     #[doc(hidden)] pub fn inline_icon_boxes(&self, i: usize, rect: [f32; 4]) -> Vec<(usize, [f32; 4])> {
+        if !(cfg!(feature = "hot") || crate::el::used::inline_media_used()) { return Vec::new(); }
         let n = self.tree.node(i);
         let (Some(spec), Some(laid)) = (n.text_spec(), n.text_layout()) else { return Vec::new() };
         let said = |p: &crate::text::PillChip| p.bare.as_deref().is_some_and(|b| b.help.is_some() || (b.replace.is_none() && b.label.is_some()));
@@ -632,6 +633,7 @@ impl RuntimeCore {
     /// Index of the replaced pill (`El::pill_inline_image`) in text field `i` whose inline image
     /// box contains window point `(x, y)` (shifted left by `scroll_x` window points), if any.
     #[doc(hidden)] pub fn replaced_pill_at(&self, i: usize, x: f32, y: f32, scroll_x: f32) -> Option<usize> {
+        if !(cfg!(feature = "hot") || crate::el::used::inline_media_used()) { return None; }
         let n = self.tree.node(i);
         let spec = n.text_spec()?;
         let is_replaced = |p: &crate::text::PillChip| p.bare.as_deref().is_some_and(|b| b.replace.is_some());

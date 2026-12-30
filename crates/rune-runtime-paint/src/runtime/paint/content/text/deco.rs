@@ -217,7 +217,7 @@ impl PaintContentTextDecoCoreExt for RuntimeCore {
             self.paint.piece_pills_scratch.clear();
             self.paint.piece_span_boxes_scratch.clear();
         }
-        if !spec.cold.highlights.is_empty() {
+        if (cfg!(feature = "hot") || crate::el::used::text_highlight_used()) && !spec.cold.highlights.is_empty() {
             let drawn = n.elided.map(|e| e.highlights(&spec.cold.highlights));
             self.text.highlight_decorations_flow(
                 flow, drawn.as_deref().unwrap_or(&spec.cold.highlights), drawn_len, s,

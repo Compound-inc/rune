@@ -171,6 +171,7 @@ impl El {
                 blur: norm(shadow.blur.clamp(0.0, text_spec::MAX_TEXT_SHADOW_BLUR)),
                 color: shadow.color,
             };
+            crate::el::used::mark_glyph_effects();
             t.cold.text_shadows.push(sh);
         }
         self
@@ -252,6 +253,7 @@ impl El {
                 rune_core::render_used::mark_layer_isolation();
                 t.selectable = false;
                 t.flags.set(crate::el::text_spec::TextFlags::SELECTABLE_CURSOR, false);
+                crate::el::used::mark_text_path();
                 let next = Some(Box::new(path));
                 let changed = match (&t.cold.text_path, &next) {
                     (Some(a), Some(b)) => !a.eq_bits(b),

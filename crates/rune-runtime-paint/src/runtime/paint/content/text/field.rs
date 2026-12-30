@@ -516,7 +516,9 @@ impl PaintContentTextFieldCoreExt for RuntimeCore {
     }
 
     fn paint_text_carets(&mut self, leaf: &TextLeaf) {
-        self.paint_highlight_carets(leaf);
+        if cfg!(feature = "hot") || crate::el::used::text_highlight_used() {
+            self.paint_highlight_carets(leaf);
+        }
         let &TextLeaf { i, s, tk, o, srgb, color, clip, fade, loop_vis, caret, ca_caret_eligible, caret_mark, .. } = leaf;
         let Some((c, blink_alpha, style)) = self.resolve_caret_paint(i, color, clip, caret) else {
             return;

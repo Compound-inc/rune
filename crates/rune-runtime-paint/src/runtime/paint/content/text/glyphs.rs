@@ -41,7 +41,7 @@ impl PaintContentTextGlyphsCoreExt for RuntimeCore {
         let growing = clip[3] < ink_bottom && n.vis.glide_wrap && n.glide_layout().is_some()
             && n.parent().is_some_and(|p| cold::is_growing_edge(&self.tree, &self.paint, p, clip[3], s));
         let reveal = if spec.cold.advance_in.is_none() { self.motion.reveal_fade(n.id) } else { None };
-        let has_fx = spec.has_glyph_effects();
+        let has_fx = (cfg!(feature = "hot") || crate::el::used::glyph_effects_used()) && spec.has_glyph_effects();
         // `hot` reloads a separate cdylib with its own latch static (`hot/slot.rs`).
         let text_grad = if cfg!(feature = "hot") || crate::el::used::text_gradient_used() {
             spec.cold.get().and_then(|c| c.text_gradient.as_deref()).filter(|g| !g.is_empty())
@@ -52,7 +52,8 @@ impl PaintContentTextGlyphsCoreExt for RuntimeCore {
         let grad_screen_box = text_grad.map(|_| compute_grad_screen_box(leaf, spec, flow));
         let fx_bleed_px = if has_fx { spec.effect_bleed_pt() * s } else { 0.0 };
         let lands = self.motion.flights().iter().any(|f| f.lands(&n.path, n.key.as_deref()));
-        let has_hl_fg = spec.cold.highlights.iter().any(|h| h.fg.is_some());
+        let has_hl_fg = (cfg!(feature = "hot") || crate::el::used::text_highlight_used())
+            && spec.cold.highlights.iter().any(|h| h.fg.is_some());
         let tabular = n.cold.get().and_then(|c| c.tabular_layout.as_deref());
         let secret = spec.redacted || n.input.as_ref().is_some_and(|inp| inp.edit.is_secure());
         let em = if spec.spans.proof().is_paint_only() {

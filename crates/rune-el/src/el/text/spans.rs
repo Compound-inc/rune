@@ -463,10 +463,12 @@ impl El {
             return self;
         }
         if let Some(inp) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) {
+            crate::el::used::mark_text_highlight();
             inp.highlights.push(highlight);
             self.sync_input_highlights();
         } else if let Some(t) = &mut self.text {
             crate::el::TextSpec::ensure_unsealed_isolates(t);
+            crate::el::used::mark_text_highlight();
             t.cold.highlights.push(highlight);
         }
         self
@@ -477,12 +479,14 @@ impl El {
             let before = inp.highlights.len();
             inp.highlights.extend(highlights.into_iter().filter(|h| h.start < h.end || h.is_caret()));
             if inp.highlights.len() != before {
+                crate::el::used::mark_text_highlight();
                 self.sync_input_highlights();
             }
         } else if let Some(t) = &mut self.text {
             let mut iter = highlights.into_iter().filter(|h| h.start < h.end || h.is_caret());
             if let Some(first) = iter.next() {
                 crate::el::TextSpec::ensure_unsealed_isolates(t);
+                crate::el::used::mark_text_highlight();
                 let target = &mut t.cold.highlights;
                 target.push(first);
                 target.extend(iter);

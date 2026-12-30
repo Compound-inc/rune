@@ -1,0 +1,1 @@
+- **Smaller optimized apps.** Link-time optimization can now omit unused glyph shadows and outlines, curved text, highlight painting and queries, and hit testing for inline images and icons. Hot reload keeps these paths available.

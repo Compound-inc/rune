@@ -152,6 +152,7 @@ impl El {
         let Some(at) = disjoint_insert_at(&t.cold.pills, start, end, |p| (p.start, p.end)) else {
             return self;
         };
+        crate::el::used::mark_inline_media();
         let InlineIcon { icon, anim_rate, playback, image, size, gap, radius, color, label, help } = icon;
         if icon.is_some() {
             crate::el::used::mark_icon();
@@ -191,6 +192,7 @@ impl El {
         let Some(at) = disjoint_insert_at(&t.cold.pills, start, end, |p| (p.start, p.end)) else {
             return self;
         };
+        crate::el::used::mark_inline_media();
         let bare = Some(Box::new(image.into_bare()));
         insert_at(&mut t.cold.pills, at, PillChip { start, end, icon: None, icon_anim_rate: None, icon_playback: None, image: None, bg: None, fg: None, ring: None, radius: None, pad_x: None, margin_x: None, bare });
         t.clear_shape();
@@ -223,6 +225,7 @@ impl El {
     /// ```
     pub fn pill_inline_image(mut self, image: impl Fn(&str) -> Option<InlineImage> + 'static) -> Self {
         rune_core::render_used::mark_block_image(); if let Some(inp) = self.cold.get_mut_if_some().and_then(|c| c.input.as_deref_mut()) {
+            crate::el::used::mark_inline_media();
             inp.pill_inline_image = Some(Rc::new(image));
             self.sync_input_pills();
             self.sync_input_rich();

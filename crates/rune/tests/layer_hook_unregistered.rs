@@ -596,11 +596,46 @@ fn run_optional_builders_case() {
     assert!(used::text_flight_used());
 }
 
+const TEXT_CASES: &[(&str, fn() -> El, fn() -> bool)] = {
+    use rune::{InlineIcon, InlineImage, Pixels, TextHighlight, TextPath};
+    use rune_el::el::used;
+    fn field() -> El { text_input(&TextEdit::new("field"), TextStyle::new(14.0, 400.0)) }
+    &[
+        ("text_stroke", || text("a").text_stroke(1.0, Color::BLACK), used::glyph_effects_used),
+        ("text_shadow", || text("a").text_shadow(1.0, 2.0, 0.0, Color::BLACK), used::glyph_effects_used),
+        ("text_path", || text("a").text_path(TextPath::arc([60.0, 60.0], 40.0, -2.0, -1.0)), used::text_path_used),
+        ("inline_icon", || text("a").inline_icon(0, InlineIcon::image(Pixels::new())), used::inline_media_used),
+        ("inline_image", || text("a").inline_image(0..1, InlineImage::new(Pixels::new(), 14.0, 9.0, 0.5)), used::inline_media_used),
+        ("pill_inline_image", || field().pill_inline_image(|_| None), used::inline_media_used),
+        ("highlight", || text("a").text_highlight(TextHighlight::caret(0, Color::BLACK)), used::text_highlight_used),
+        ("highlights", || text("a").text_highlights([TextHighlight::new(0..1, Color::BLACK)]), used::text_highlight_used),
+        ("highlight_texts", || text("a").highlight_texts(|_| [TextHighlight::new(0..1, Color::BLACK)]), used::text_highlight_used),
+        ("field_highlight", || field().text_highlight(TextHighlight::caret(0, Color::BLACK)), used::text_highlight_used),
+        ("field_highlights", || field().text_highlights([TextHighlight::new(0..1, Color::BLACK)]), used::text_highlight_used),
+    ]
+};
+
+fn run_optional_text_case(build: fn() -> El, used: fn() -> bool) {
+    fn view(active: &Option<fn() -> El>, _: &mut Cx<Option<fn() -> El>>) -> El {
+        active.map_or_else(|| text("plain"), |build| build())
+    }
+
+    let mut rt = Runtime::new(None, view, (180.0, 100.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    assert!(TEXT_CASES.iter().all(|(_, _, flag)| !flag()));
+    rt.update(|state, _| *state = Some(build));
+    rt.frame(1.0 / 60.0);
+    assert!(used());
+}
+
 fn run_child_case(case: &str) {
     assert!(
         !layer_effects_registered(),
         "fresh child process for `{case}` must start with LAYER_EFFECTS_HOOK unregistered"
     );
+    if let Some(&(_, build, used)) = TEXT_CASES.iter().find(|(name, _, _)| *name == case) {
+        return run_optional_text_case(build, used);
+    }
     match case {
         "flat" => run_flat_case(),
         "optional_builders" => run_optional_builders_case(),
@@ -668,6 +703,7 @@ fn layer_effects_hook_isolation_matrix() {
     let exe = std::env::current_exe().expect("current test executable path");
     for case in scenario_cases
         .into_iter()
+        .chain(TEXT_CASES.iter().map(|(name, _, _)| *name))
         .chain(REGISTER_CASES.iter().map(|(name, _)| *name))
     {
         let output = Command::new(&exe)

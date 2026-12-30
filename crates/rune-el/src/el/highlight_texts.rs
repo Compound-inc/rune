@@ -65,6 +65,7 @@ impl El {
             scratch.clear();
             f(t.content_str(), scratch);
             if !scratch.is_empty() {
+                crate::el::used::mark_text_highlight();
                 t.cold.highlights.append(scratch);
             }
         }

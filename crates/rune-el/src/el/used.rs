@@ -105,6 +105,10 @@ usage_flag!(USED_FLIGHT, mark_flight, flight_used);
 usage_flag!(USED_LIVE_DIMENSION, mark_live_dimension, live_dimension_used);
 usage_flag!(USED_LIVE_TEXT, mark_live_text, live_text_used);
 usage_flag!(USED_MEMO, mark_memo, memo_used);
+usage_flag!(USED_GLYPH_EFFECTS, mark_glyph_effects, glyph_effects_used);
+usage_flag!(USED_INLINE_MEDIA, mark_inline_media, inline_media_used);
+usage_flag!(USED_TEXT_PATH, mark_text_path, text_path_used);
+usage_flag!(USED_TEXT_HIGHLIGHT, mark_text_highlight, text_highlight_used);
 usage_flag!(USED_TEXT_FLIGHT, mark_text_flight, text_flight_used);
 
 #[inline(always)]

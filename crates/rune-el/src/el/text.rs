@@ -441,6 +441,7 @@ impl El {
         [fn(e)] text_stroke / set_text_stroke(width: f32, color: Color) => {
             if let Some(t) = &mut e.text {
                 if width.is_finite() && width > 0.0 && color.a > 0.0 {
+                    crate::el::used::mark_glyph_effects();
                     let next = Some(text_spec::TextStroke::new(
                         width.min(text_spec::MAX_TEXT_STROKE_WIDTH),
                         color,

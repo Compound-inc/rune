@@ -147,6 +147,7 @@ impl RuntimeCore {
     }
 
     fn highlight_inline_target_opt(&self, nodes: Option<&[Node]>, scope: Option<&str>, key: &str) -> Option<(usize, [f32; 4])> {
+        if !(cfg!(feature = "hot") || crate::el::used::text_highlight_used()) { return None; }
         let index = nodes.map_or_else(|| self.key_index_tree(), |ns| self.key_index_for(ns));
         let mut first_node = None;
         let mut union: Option<[f32; 4]> = None;
@@ -212,6 +213,7 @@ impl RuntimeCore {
     }
 
     fn highlight_target_with_opt(&self, nodes: Option<&[Node]>, index: Option<&super::key_index::KeyIndex>, scope: Option<&str>, key: &str) -> Option<(usize, [f32; 4])> {
+        if !(cfg!(feature = "hot") || crate::el::used::text_highlight_used()) { return None; }
         let mut first_node = None;
         let mut union: Option<[f32; 4]> = None;
         let mut visit = |i: usize| {
@@ -242,6 +244,7 @@ impl RuntimeCore {
     /// the highlight keyed `key` anywhere inside `root`'s subtree (`root` itself or any live,
     /// non-exiting, mounted descendant).
     #[doc(hidden)] pub fn highlight_target_in_subtree(&self, root: usize, key: &str) -> Option<(usize, [f32; 4])> {
+        if !(cfg!(feature = "hot") || crate::el::used::text_highlight_used()) { return None; }
         let root_path = self.tree.get_node(root)?.path.as_str();
         let in_subtree = |path: &str| {
             path == root_path || (path.starts_with(root_path) && path.as_bytes().get(root_path.len()) == Some(&b'/'))

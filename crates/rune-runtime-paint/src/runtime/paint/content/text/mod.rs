@@ -93,7 +93,8 @@ impl PaintLeafTextInner for RuntimeCore {
             self.paint.scale_frame = Some(AnotherFrame);
         }
         let has_grad = self.tree.node(i).text_spec().is_some_and(TextSpec::has_text_gradient);
-        let has_path = self.tree.node(i).text_spec().is_some_and(TextSpec::has_text_path);
+        let has_path = (cfg!(feature = "hot") || crate::el::used::text_path_used())
+            && self.tree.node(i).text_spec().is_some_and(TextSpec::has_text_path);
         let mut opening = None;
         let mut rtl_opening = false;
         self.ensure_text_layout(i);
