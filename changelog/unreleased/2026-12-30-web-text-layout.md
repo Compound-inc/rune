@@ -1,0 +1,1 @@
+- Browser builds can now lay out plain labels before a lazy WebAssembly engine compiles the general text layout path.

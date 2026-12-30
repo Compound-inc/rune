@@ -25,6 +25,13 @@ const _: () = {
     assert!(PUNCT_CHARS[12] == '\u{2066}' && PUNCT_CHARS[13] == '\u{2069}');
 };
 
+// Let Wasm engines compile the general text path on demand for simple labels.
+#[cfg_attr(all(target_arch = "wasm32", target_os = "unknown"), inline(never))]
+#[cfg_attr(not(all(target_arch = "wasm32", target_os = "unknown")), inline(always))]
+fn layout_general_text(layout: impl FnOnce() -> Rc<BrokenParagraph>) -> Rc<BrokenParagraph> {
+    layout()
+}
+
 impl TextSystem {
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
@@ -128,319 +135,321 @@ impl TextSystem {
         {
             return l;
         }
-        if !scan.is_ascii_or_ext_punct {
-            self.ensure_lazy_pua_fonts(text);
-        }
-        let mono_style = matches!(style.family, Family::Mono | Family::SystemMono);
-        let flat_styles_buf = rich::flatten_span_styles_cow(span_styles);
-        let flat_styles: &[crate::SpanStyle] = &flat_styles_buf;
-        let first_tab = scan.first_tab;
-        let widen = self.resolve_tab_widening(
-            text, spans, flat_styles, mono_style, spec.mono_tab_columns, first_tab, style, scale, keep,
-        );
-        let spaced;
-        let text = if let Some(first) = first_tab {
-            spaced = Zeroizing::new(crate::layout::rich::replace_tabs_with_spaces(text, first));
-            spaced.as_str()
-        } else {
-            text
-        };
-        let mut zero_spacing_ready = scan.is_ascii_or_ext_punct && (scan.ext_punct_mask & EXT_ZW_FMT_MASK) == 0;
-        let script_runs = if self.font_state.script_fallbacks.is_empty()
-            || (scan.is_ascii && !self.font_state.script_fallbacks.contains_key(b"Latn"))
-        {
-            Vec::new()
-        } else {
-            crate::fonts::script_fonts::script_runs(text, &self.font_state.script_fallbacks)
-        };
-        let has_mono_span = spans.iter().any(|s| s.mono);
-        if self.needs_system_mono(style.family, has_mono_span) {
-            self.system_mono();
-        }
-        if let Family::Named(list) = style.family {
-            self.load_installed(list);
-        }
-        if !flat_styles.is_empty() || !script_runs.is_empty() {
-            self.load_span_and_script_families(flat_styles, &script_runs);
-        }
-        let only_ext_fmt = scan.is_ascii_or_ext_punct && (scan.ext_punct_mask & !EXT_FMT_MASK) == 0;
-        if !only_ext_fmt {
-            Self::populate_non_ascii_routes(text, style.family, allow_keyboard_route, flat_styles, scratch);
-        }
-        let language = match spec.language {
-            Some(explicit) => Some(explicit),
-            None => prepare::resolve_paragraph_languages(text, self.font_state.language, scan, scratch),
-        };
-        let has_resolved = !flat_styles.is_empty()
-            || !script_runs.is_empty()
-            || self.font_state.script_fallbacks.contains_key(b"Zmth");
-        let needs_mono_quant = crate::layout::mono_cells::needs_quantization(
-            text, spans, flat_styles, mono_style, has_mono_span,
-            scan.is_ascii, scan.is_ascii_or_ext_punct, scan.ext_punct_mask, EXT_ZW_FMT_MASK,
-        );
-        let skip_fallbacks = self.should_skip_fallbacks(
-            scan, only_ext_fmt, EXT_NNBSP_BIT, flat_styles, style, has_mono_span,
-        );
-        let built_mono_spans = has_mono_span
-            && (!skip_fallbacks || !only_ext_fmt || has_resolved
-                || !self.font_state.family_features.is_empty() || needs_mono_quant);
-        let mut mono_spans = if built_mono_spans {
-            SpanMap::new(spans.iter().filter(|s| s.mono).map(|s| (s.start as usize..s.end as usize, ())))
-        } else { SpanMap::empty() };
-        if !skip_fallbacks {
-            self.load_cold_fallbacks(spec, text, flat_styles, &mono_spans, scratch, language);
-        }
-        let resolved_features = self.feature_cache.resolve(style.features, element_features);
-        let (features, ligated_features, explicit_trak, stripped) = (
-            resolved_features.features(),
-            resolved_features.ligated(),
-            resolved_features.explicit_trak(),
-            resolved_features.stripped(),
-        );
-        let predicted_family_feats = self.primary_family_features(style.family, style.weight, style.italic);
-        let predicted_tracked =
-            crate::fonts::family_features::resolve_tracked(predicted_family_feats.as_deref(), explicit_trak);
-        let optical = match style.optical_size {
-            OpticalSize::Fixed(o) if o.is_finite() && o > 0.0 && style.size > 0.0 => Some(o),
-            _ => None,
-        };
-        let trak_spacing = rich::TrakSpacing { scale, style_size: style.size, optical };
-        let (base_trak, base_spacing) = self.predict_spacing(
-            style, spans, predicted_tracked, explicit_trak, |t, sz, on| trak_spacing.eval(t, sz, on), scratch,
-        );
-        let base_axes = self.primary_axes(style.family, style.weight, style.italic);
-        let strut = (has_mono_span && spec.line_height_mode == LineHeightMode::Relative
-            && style.size > 0.0 && scale > 0.0
-            && spans.iter().any(|s| !s.mono && s.size.is_some_and(|z| z < style.size)))
-            .then(|| self.primary_extents(style.family, style.weight, style.italic)).flatten();
-        self.prepare_inline(spec, scale, strut, scratch);
-        let (preferred_emoji, selected_emoji_sans, selected_emoji_mono, keyboard_families) =
-            self.resolve_route_families(scratch, style.family, has_mono_span);
-        let unligated: std::borrow::Cow<'_, [crate::engine::Feature]> = if mono_style && !features.is_empty() {
-            std::borrow::Cow::Owned(
-                features.iter().chain(&crate::layout::span::LIGATURES_OFF).copied().collect(),
-            )
-        } else {
-            std::borrow::Cow::Borrowed(&crate::layout::span::LIGATURES_OFF[..])
-        };
-        if has_resolved {
-            scratch.dirty |= crate::layout::shape_styles::DIRTY_RESOLVED;
-            self.resolve_span_and_script_styles_into(
-                text, spans, flat_styles, &script_runs, style, features, &unligated, None,
-                mono_style, &mono_spans, &mut scratch.resolved_styles, &mut scratch.mono_ranges,
-                &mut scratch.cuts,
+        layout_general_text(|| {
+            if !scan.is_ascii_or_ext_punct {
+                self.ensure_lazy_pua_fonts(text);
+            }
+            let mono_style = matches!(style.family, Family::Mono | Family::SystemMono);
+            let flat_styles_buf = rich::flatten_span_styles_cow(span_styles);
+            let flat_styles: &[crate::SpanStyle] = &flat_styles_buf;
+            let first_tab = scan.first_tab;
+            let widen = self.resolve_tab_widening(
+                text, spans, flat_styles, mono_style, spec.mono_tab_columns, first_tab, style, scale, keep,
             );
-        }
-        let (sans_stack, mono_stack) = self.resolve_base_family_stacks(style.family, has_mono_span);
-        let sans = sans_stack.as_slice();
-        let mono = mono_stack.as_ref().map_or(&[][..], crate::layout::shape_styles::FamilyStack::as_slice);
-        let mono_tail_len = mono_stack.as_ref().map_or(0, crate::layout::shape_styles::FamilyStack::tail_len);
-        self.route_stacks(
-            scratch, &mono_spans, sans, sans_stack.tail_len(), mono, mono_tail_len,
-            &keyboard_families,
-        );
-        let (extra_emoji_stacks, extra_emoji_routed) = self.route_emoji_stacks(
-            text, scratch, flat_styles, &mono_spans, sans, sans_stack.tail_len(), mono,
-            mono_tail_len, &preferred_emoji, &selected_emoji_sans, &selected_emoji_mono,
-        );
-        let (pua_ranges, pua_families) = if scan.is_ascii_or_ext_punct {
-            (Vec::new(), Vec::new())
-        } else {
-            self.lazy_pua_families_for(text)
-        };
-        let (pua_stacks, pua_routed) = crate::fonts::lazy_pua::build_pua_stacks(
-            &pua_ranges, &pua_families, sans, mono, has_mono_span, &mono_spans,
-            &scratch.resolved_styles.families,
-        );
-        let line_height_mode = spec.line_height_mode;
-        let line_px = style.line_px();
-        let rel_ratio = if style.size > 0.0 { line_px / style.size } else { 1.25 };
-        let span_range = |s: &Span| (s.start as usize).min(text.len())..(s.end as usize).min(text.len());
-        let resized_ranges = rich::resized_span_ranges_if_needed(text, spans, flat_styles);
-        let given_map = if spans.is_empty() || scratch.span_spacing.is_empty() {
-            SpanMap::empty()
-        } else {
-            SpanMap::new(
-                spans.iter().zip(&scratch.span_spacing).filter_map(|(s, &v)| v.map(|v| (span_range(s), v))),
-            )
-        };
-        let span_ls = crate::layout::shape_styles::SpanLetterSpacings::new(
-            &scratch.resolved_styles.letter_spacings,
-            |at| given_map.get(at).map_or(base_trak, |v| v.1),
-        );
-        let mono_span_feats = crate::fonts::family_features::mono_span_features(
-            mono_style, features, explicit_trak, unligated.as_ref(), predicted_family_feats.as_deref(),
-        );
-
-        let sans_ids = self.resolve_cached_family_ids(style.family, &sans_stack);
-        let mono_ids = mono_stack.as_ref().map(|m| self.resolve_cached_family_ids(Family::Mono, m));
-        let engine_lang = language;
-        let default_vars = resolve_engine_variations(style, style.size, &base_axes);
-        let analysis_mode = AnalysisMode { byte_order_ltr: byte_order, no_wrap: no_wrap_analysis };
-
-        let can_record_incr = keep != Keep::Secret
-            && !spec.redacted
-            && stamp_id
-            && text.len() >= incremental::MIN_INCR_TEXT_BYTES
-            && text.len() <= incremental::MAX_INCR_TEXT_BYTES
-            && (keep == Keep::Owned || crate::paragraphs::keying::hints::lookup_edit_hint(text).is_some())
-            && !scan.has_para_break
-            && first_tab.is_none()
-            && !scan.has_ctrl
-            && !scan.may_have_guarded_symbol
-            && spans.is_empty()
-            && flat_styles.is_empty()
-            && no_inline_extras
-            && inline_boxes.is_empty()
-            && !fit
-            && !has_indented_blocks
-            && !pretty
-            && spec.line_layouts.is_empty()
-            && spec.code_block == crate::CodeBlockLayout::DEFAULT
-            && style.size > 0.0
-            && self.font_state.script_fallbacks.is_empty()
-            && !(mono_style && !scan.is_ascii)
-            && pua_routed.is_empty();
-        let system = cfg!(target_os = "windows") && !self.font_state.font_files.is_empty();
-        let weight_map = if system {
-            SpanMap::new(spans.iter().filter_map(|s| s.weight.map(|w| (span_range(s), w))))
-        } else {
-            SpanMap::empty()
-        };
-        let mut pre_bold = if system { std::mem::take(&mut scratch.named_excluded) } else { Vec::new() };
-        let mut weights = if system {
-            scratch.dirty |= crate::layout::shape_styles::DIRTY_CUTS;
-            let (fonts, sys_ids) = self.font_state.fonts_and_loaded_family_ids();
-            predict_windows_weights_and_bold(
-                fonts, sys_ids, text, spans, &weight_map,
-                &scratch.resolved_styles.families, &scratch.resolved_styles.scripts,
-                &scratch.routed, &extra_emoji_routed, &pua_routed, style, sans, mono,
-                &mut scratch.cuts, &mut pre_bold,
-            )
-        } else {
-            Vec::new()
-        };
-        let mut final_default_span: Option<incremental::OwnedDefaultSpan> = None;
-        let mut final_certified_ascii = None;
-        let mut arena = std::mem::take(&mut scratch.arena);
-        let mut compose = std::mem::take(&mut scratch.compose);
-        let mut engine_boxes = std::mem::take(&mut scratch.engine_boxes);
-        if keep != Keep::Secret && text.len() > crate::layout::shaper_gauge::OVERSIZED_SCRATCH_TEXT_BYTES {
-            self.engine_scratch.note_oversized_shape();
-        }
-        let (pre_fits, fit_rooms, pre_fits_exact_empty) =
-            if line_height_mode == LineHeightMode::Relative && let Some(strut) = strut {
-                inline_fit::predict_mono_fits(
-                    text, spans, flat_styles, &scratch.pills, style, scale, strut, has_mono_span,
+            let spaced;
+            let text = if let Some(first) = first_tab {
+                spaced = Zeroizing::new(crate::layout::rich::replace_tabs_with_spaces(text, first));
+                spaced.as_str()
+            } else {
+                text
+            };
+            let mut zero_spacing_ready = scan.is_ascii_or_ext_punct && (scan.ext_punct_mask & EXT_ZW_FMT_MASK) == 0;
+            let script_runs = if self.font_state.script_fallbacks.is_empty()
+                || (scan.is_ascii && !self.font_state.script_fallbacks.contains_key(b"Latn"))
+            {
+                Vec::new()
+            } else {
+                crate::fonts::script_fonts::script_runs(text, &self.font_state.script_fallbacks)
+            };
+            let has_mono_span = spans.iter().any(|s| s.mono);
+            if self.needs_system_mono(style.family, has_mono_span) {
+                self.system_mono();
+            }
+            if let Family::Named(list) = style.family {
+                self.load_installed(list);
+            }
+            if !flat_styles.is_empty() || !script_runs.is_empty() {
+                self.load_span_and_script_families(flat_styles, &script_runs);
+            }
+            let only_ext_fmt = scan.is_ascii_or_ext_punct && (scan.ext_punct_mask & !EXT_FMT_MASK) == 0;
+            if !only_ext_fmt {
+                Self::populate_non_ascii_routes(text, style.family, allow_keyboard_route, flat_styles, scratch);
+            }
+            let language = match spec.language {
+                Some(explicit) => Some(explicit),
+                None => prepare::resolve_paragraph_languages(text, self.font_state.language, scan, scratch),
+            };
+            let has_resolved = !flat_styles.is_empty()
+                || !script_runs.is_empty()
+                || self.font_state.script_fallbacks.contains_key(b"Zmth");
+            let needs_mono_quant = crate::layout::mono_cells::needs_quantization(
+                text, spans, flat_styles, mono_style, has_mono_span,
+                scan.is_ascii, scan.is_ascii_or_ext_punct, scan.ext_punct_mask, EXT_ZW_FMT_MASK,
+            );
+            let skip_fallbacks = self.should_skip_fallbacks(
+                scan, only_ext_fmt, EXT_NNBSP_BIT, flat_styles, style, has_mono_span,
+            );
+            let built_mono_spans = has_mono_span
+                && (!skip_fallbacks || !only_ext_fmt || has_resolved
+                    || !self.font_state.family_features.is_empty() || needs_mono_quant);
+            let mut mono_spans = if built_mono_spans {
+                SpanMap::new(spans.iter().filter(|s| s.mono).map(|s| (s.start as usize..s.end as usize, ())))
+            } else { SpanMap::empty() };
+            if !skip_fallbacks {
+                self.load_cold_fallbacks(spec, text, flat_styles, &mono_spans, scratch, language);
+            }
+            let resolved_features = self.feature_cache.resolve(style.features, element_features);
+            let (features, ligated_features, explicit_trak, stripped) = (
+                resolved_features.features(),
+                resolved_features.ligated(),
+                resolved_features.explicit_trak(),
+                resolved_features.stripped(),
+            );
+            let predicted_family_feats = self.primary_family_features(style.family, style.weight, style.italic);
+            let predicted_tracked =
+                crate::fonts::family_features::resolve_tracked(predicted_family_feats.as_deref(), explicit_trak);
+            let optical = match style.optical_size {
+                OpticalSize::Fixed(o) if o.is_finite() && o > 0.0 && style.size > 0.0 => Some(o),
+                _ => None,
+            };
+            let trak_spacing = rich::TrakSpacing { scale, style_size: style.size, optical };
+            let (base_trak, base_spacing) = self.predict_spacing(
+                style, spans, predicted_tracked, explicit_trak, |t, sz, on| trak_spacing.eval(t, sz, on), scratch,
+            );
+            let base_axes = self.primary_axes(style.family, style.weight, style.italic);
+            let strut = (has_mono_span && spec.line_height_mode == LineHeightMode::Relative
+                && style.size > 0.0 && scale > 0.0
+                && spans.iter().any(|s| !s.mono && s.size.is_some_and(|z| z < style.size)))
+                .then(|| self.primary_extents(style.family, style.weight, style.italic)).flatten();
+            self.prepare_inline(spec, scale, strut, scratch);
+            let (preferred_emoji, selected_emoji_sans, selected_emoji_mono, keyboard_families) =
+                self.resolve_route_families(scratch, style.family, has_mono_span);
+            let unligated: std::borrow::Cow<'_, [crate::engine::Feature]> = if mono_style && !features.is_empty() {
+                std::borrow::Cow::Owned(
+                    features.iter().chain(&crate::layout::span::LIGATURES_OFF).copied().collect(),
                 )
             } else {
-                (Vec::new(), inline_fit::FitRooms::empty(), true)
+                std::borrow::Cow::Borrowed(&crate::layout::span::LIGATURES_OFF[..])
             };
-        let is_secret = keep == Keep::Secret || spec.redacted;
-        let (mut layout_rc, recycled_cap, _) = if is_secret {
-            (Rc::new(BrokenParagraph::default()), 0, false)
-        } else {
-            self.layouts.take_recycled(text.len(), keep == Keep::Owned)
-        };
-        let recycled_shaped = (!is_secret)
-            .then(|| self.layouts.take_recycled_shaped(text.len()))
-            .flatten();
-        let layout = Rc::get_mut(&mut layout_rc).expect("exclusive BrokenParagraph");
-        layout.redacted.set(is_secret);
-        let no_quant = crate::layout::mono_cells::MonoQuant::EMPTY;
-        let es = &mut *self.engine_scratch;
-        es.analyzer.analyze_with_hint(
-            text,
-            base,
-            analysis_mode,
-            LINE_BREAK_CONFIG,
-            &scratch.no_wrap,
-            Some(prepare::TextScanFlags { first_tab: None, ..scan }.analysis_hint().with_compact(inline_boxes.is_empty() && !no_wrap_analysis && (byte_order || base != BaseDirection::Rtl))),
-            &mut es.analysis,
-        );
-        prepare::ensure_pre_trak_zero_spacing(scan, text, is_secret, first_tab, spans, flat_styles, no_inline_extras, inline_boxes, system, mono_style, base_trak, &mut scratch.zero_spacing, &mut zero_spacing_ready);
-        let (pre_trak_eligible, pre_exact) = self.prepare_pre_trak(
-            scan, text, is_secret, first_tab, spans, flat_styles, no_inline_extras, inline_boxes,
-            system, mono_style, base_trak, base_spacing, style, scale, fit, wrap_anywhere,
-            engine_lang, predicted_tracked, &sans_ids, &pua_stacks, &pua_routed, &span_ls,
-            &given_map, scratch, &mut arena, |t, sz, on| trak_spacing.eval(t, sz, on),
-        );
-        let applied_pre_exact = !pre_exact.is_empty();
-        let mut zero_spacing = std::mem::take(&mut scratch.zero_spacing);
-        let build_ctx = rich::BuildCtx {
-            spec, text, flat_styles, sans, mono, sans_ids: &sans_ids, mono_ids: mono_ids.as_ref(),
-            base_axes: &base_axes, features, ligated_features, unligated: unligated.as_ref(),
-            predicted_family_feats: predicted_family_feats.as_deref(),
-            mono_span_feats: mono_span_feats.as_ref(), default_vars: default_vars.as_slice(),
-            extra_emoji_stacks: &extra_emoji_stacks, extra_emoji_routed: &extra_emoji_routed,
-            pua_stacks: &pua_stacks, pua_routed: &pua_routed, resized_ranges: &resized_ranges,
-            widen: &widen, given_map: &given_map, span_ls: &span_ls, scratch, scale, max_width,
-            align, indented, has_indented_blocks, fit, pretty, mono_style, has_mono_span, stripped,
-            selected_emoji_sans: &selected_emoji_sans, selected_emoji_mono: &selected_emoji_mono,
-            explicit_trak, line_px, rel_ratio, base_spacing, engine_lang, scan, can_record_incr,
-        };
-        let mut bufs = rich::BuildBuffers {
-            arena: &mut arena, compose: &mut compose, engine_boxes: &mut engine_boxes,
-            zero_spacing: &mut zero_spacing, zero_spacing_ready: &mut zero_spacing_ready,
-            final_default_span: &mut final_default_span,
-            final_certified_ascii: &mut final_certified_ascii,
-        };
-        rich::run_build_pass(
-            &build_ctx,
-            &mut rich::BuildTargets {
-                target: layout, engine_scratch: &mut self.engine_scratch,
-                fonts: &self.font_state.fonts, aliases: &self.font_state.family_aliases,
-                preferred_emoji: self.font_state.preferred_emoji.as_deref(),
-            },
-            &mut bufs,
-            recycled_shaped,
-            rich::BuildPass { exact: &pre_exact, weights: &weights, fits: &pre_fits, font_scales: &[], bold: &pre_bold, family_overrides: &[], mono_quant: &no_quant },
-        );
-        let plain_ascii_clean = scan.is_ascii
-            && spans.is_empty() && flat_styles.is_empty() && no_inline_extras
-            && script_runs.is_empty() && !system && base_trak == 0.0 && style.size > 0.0
-            && self.plain_ascii_single_face_clean(layout, predicted_family_feats.as_deref(), scan.has_ctrl);
-        if !plain_ascii_clean {
-            let mut corr = rich::CorrectionCtx {
-                script_runs: &script_runs, mono_spans: &mut mono_spans, built_mono_spans,
-                needs_mono_quant, system, weight_map: &weight_map, weights: &mut weights,
-                pre_fits: &pre_fits, fit_rooms: &fit_rooms, pre_fits_exact_empty, strut,
-                pre_bold: &pre_bold, base_trak, predicted_tracked, pre_trak_eligible,
-                applied_pre_exact, pre_exact: &pre_exact, trak_spacing,
-            };
-            self.run_correction_passes(&build_ctx, &mut corr, layout, &mut bufs);
-        }
-        if pre_exact.capacity() > 0 {
-            self.engine_scratch.shaper.put_pre_trak_scratch(pre_exact);
-        }
-        self.finish_post_shape_fallbacks(&build_ctx, layout);
-        if !pre_bold.is_empty() { scratch.dirty |= crate::layout::shape_styles::DIRTY_ROUTES; }
-        if pre_bold.capacity() > 0 { scratch.named_excluded = pre_bold; }
-        scratch.arena = arena;
-        scratch.compose = compose;
-        scratch.engine_boxes = engine_boxes;
-        if !zero_spacing.is_empty() { scratch.dirty |= crate::layout::shape_styles::DIRTY_ZERO_SPACING; }
-        scratch.zero_spacing = zero_spacing;
-        scratch.dirty |= crate::layout::shape_styles::DIRTY_ARENA;
-        let finished = self.finish_cold_layout(
-            layout_rc, recycled_cap, text, max_width, keep, stamp_id,
-            plain_single && !scan.has_newline, plain_single && !scan.has_newline && !pretty,
-            wrap_anywhere, cache, shape_key, key, g,
-        );
-        if let Some(owned_span) = final_default_span
-            && finished.shaped.para_base_levels.is_empty()
-            && finished.shaped.isolate_events.is_empty()
-            && finished.shaped.inline_boxes.is_empty()
-        {
-            let cert = final_certified_ascii.filter(|_| {
-                finished.shaped.runs.len() == 1 && finished.shaped.faces.len() == 1 && !finished.shaped.base_level.is_rtl()
-            });
-            self.record_incremental_slot(
-                spec, scale, max_width, keep, stamp_id, base, byte_order,
-                no_wrap_analysis, allow_keyboard_route, shape_key, key, &finished, owned_span, cert,
+            if has_resolved {
+                scratch.dirty |= crate::layout::shape_styles::DIRTY_RESOLVED;
+                self.resolve_span_and_script_styles_into(
+                    text, spans, flat_styles, &script_runs, style, features, &unligated, None,
+                    mono_style, &mono_spans, &mut scratch.resolved_styles, &mut scratch.mono_ranges,
+                    &mut scratch.cuts,
+                );
+            }
+            let (sans_stack, mono_stack) = self.resolve_base_family_stacks(style.family, has_mono_span);
+            let sans = sans_stack.as_slice();
+            let mono = mono_stack.as_ref().map_or(&[][..], crate::layout::shape_styles::FamilyStack::as_slice);
+            let mono_tail_len = mono_stack.as_ref().map_or(0, crate::layout::shape_styles::FamilyStack::tail_len);
+            self.route_stacks(
+                scratch, &mono_spans, sans, sans_stack.tail_len(), mono, mono_tail_len,
+                &keyboard_families,
             );
-        }
-        finished
+            let (extra_emoji_stacks, extra_emoji_routed) = self.route_emoji_stacks(
+                text, scratch, flat_styles, &mono_spans, sans, sans_stack.tail_len(), mono,
+                mono_tail_len, &preferred_emoji, &selected_emoji_sans, &selected_emoji_mono,
+            );
+            let (pua_ranges, pua_families) = if scan.is_ascii_or_ext_punct {
+                (Vec::new(), Vec::new())
+            } else {
+                self.lazy_pua_families_for(text)
+            };
+            let (pua_stacks, pua_routed) = crate::fonts::lazy_pua::build_pua_stacks(
+                &pua_ranges, &pua_families, sans, mono, has_mono_span, &mono_spans,
+                &scratch.resolved_styles.families,
+            );
+            let line_height_mode = spec.line_height_mode;
+            let line_px = style.line_px();
+            let rel_ratio = if style.size > 0.0 { line_px / style.size } else { 1.25 };
+            let span_range = |s: &Span| (s.start as usize).min(text.len())..(s.end as usize).min(text.len());
+            let resized_ranges = rich::resized_span_ranges_if_needed(text, spans, flat_styles);
+            let given_map = if spans.is_empty() || scratch.span_spacing.is_empty() {
+                SpanMap::empty()
+            } else {
+                SpanMap::new(
+                    spans.iter().zip(&scratch.span_spacing).filter_map(|(s, &v)| v.map(|v| (span_range(s), v))),
+                )
+            };
+            let span_ls = crate::layout::shape_styles::SpanLetterSpacings::new(
+                &scratch.resolved_styles.letter_spacings,
+                |at| given_map.get(at).map_or(base_trak, |v| v.1),
+            );
+            let mono_span_feats = crate::fonts::family_features::mono_span_features(
+                mono_style, features, explicit_trak, unligated.as_ref(), predicted_family_feats.as_deref(),
+            );
+
+            let sans_ids = self.resolve_cached_family_ids(style.family, &sans_stack);
+            let mono_ids = mono_stack.as_ref().map(|m| self.resolve_cached_family_ids(Family::Mono, m));
+            let engine_lang = language;
+            let default_vars = resolve_engine_variations(style, style.size, &base_axes);
+            let analysis_mode = AnalysisMode { byte_order_ltr: byte_order, no_wrap: no_wrap_analysis };
+
+            let can_record_incr = keep != Keep::Secret
+                && !spec.redacted
+                && stamp_id
+                && text.len() >= incremental::MIN_INCR_TEXT_BYTES
+                && text.len() <= incremental::MAX_INCR_TEXT_BYTES
+                && (keep == Keep::Owned || crate::paragraphs::keying::hints::lookup_edit_hint(text).is_some())
+                && !scan.has_para_break
+                && first_tab.is_none()
+                && !scan.has_ctrl
+                && !scan.may_have_guarded_symbol
+                && spans.is_empty()
+                && flat_styles.is_empty()
+                && no_inline_extras
+                && inline_boxes.is_empty()
+                && !fit
+                && !has_indented_blocks
+                && !pretty
+                && spec.line_layouts.is_empty()
+                && spec.code_block == crate::CodeBlockLayout::DEFAULT
+                && style.size > 0.0
+                && self.font_state.script_fallbacks.is_empty()
+                && !(mono_style && !scan.is_ascii)
+                && pua_routed.is_empty();
+            let system = cfg!(target_os = "windows") && !self.font_state.font_files.is_empty();
+            let weight_map = if system {
+                SpanMap::new(spans.iter().filter_map(|s| s.weight.map(|w| (span_range(s), w))))
+            } else {
+                SpanMap::empty()
+            };
+            let mut pre_bold = if system { std::mem::take(&mut scratch.named_excluded) } else { Vec::new() };
+            let mut weights = if system {
+                scratch.dirty |= crate::layout::shape_styles::DIRTY_CUTS;
+                let (fonts, sys_ids) = self.font_state.fonts_and_loaded_family_ids();
+                predict_windows_weights_and_bold(
+                    fonts, sys_ids, text, spans, &weight_map,
+                    &scratch.resolved_styles.families, &scratch.resolved_styles.scripts,
+                    &scratch.routed, &extra_emoji_routed, &pua_routed, style, sans, mono,
+                    &mut scratch.cuts, &mut pre_bold,
+                )
+            } else {
+                Vec::new()
+            };
+            let mut final_default_span: Option<incremental::OwnedDefaultSpan> = None;
+            let mut final_certified_ascii = None;
+            let mut arena = std::mem::take(&mut scratch.arena);
+            let mut compose = std::mem::take(&mut scratch.compose);
+            let mut engine_boxes = std::mem::take(&mut scratch.engine_boxes);
+            if keep != Keep::Secret && text.len() > crate::layout::shaper_gauge::OVERSIZED_SCRATCH_TEXT_BYTES {
+                self.engine_scratch.note_oversized_shape();
+            }
+            let (pre_fits, fit_rooms, pre_fits_exact_empty) =
+                if line_height_mode == LineHeightMode::Relative && let Some(strut) = strut {
+                    inline_fit::predict_mono_fits(
+                        text, spans, flat_styles, &scratch.pills, style, scale, strut, has_mono_span,
+                    )
+                } else {
+                    (Vec::new(), inline_fit::FitRooms::empty(), true)
+                };
+            let is_secret = keep == Keep::Secret || spec.redacted;
+            let (mut layout_rc, recycled_cap, _) = if is_secret {
+                (Rc::new(BrokenParagraph::default()), 0, false)
+            } else {
+                self.layouts.take_recycled(text.len(), keep == Keep::Owned)
+            };
+            let recycled_shaped = (!is_secret)
+                .then(|| self.layouts.take_recycled_shaped(text.len()))
+                .flatten();
+            let layout = Rc::get_mut(&mut layout_rc).expect("exclusive BrokenParagraph");
+            layout.redacted.set(is_secret);
+            let no_quant = crate::layout::mono_cells::MonoQuant::EMPTY;
+            let es = &mut *self.engine_scratch;
+            es.analyzer.analyze_with_hint(
+                text,
+                base,
+                analysis_mode,
+                LINE_BREAK_CONFIG,
+                &scratch.no_wrap,
+                Some(prepare::TextScanFlags { first_tab: None, ..scan }.analysis_hint().with_compact(inline_boxes.is_empty() && !no_wrap_analysis && (byte_order || base != BaseDirection::Rtl))),
+                &mut es.analysis,
+            );
+            prepare::ensure_pre_trak_zero_spacing(scan, text, is_secret, first_tab, spans, flat_styles, no_inline_extras, inline_boxes, system, mono_style, base_trak, &mut scratch.zero_spacing, &mut zero_spacing_ready);
+            let (pre_trak_eligible, pre_exact) = self.prepare_pre_trak(
+                scan, text, is_secret, first_tab, spans, flat_styles, no_inline_extras, inline_boxes,
+                system, mono_style, base_trak, base_spacing, style, scale, fit, wrap_anywhere,
+                engine_lang, predicted_tracked, &sans_ids, &pua_stacks, &pua_routed, &span_ls,
+                &given_map, scratch, &mut arena, |t, sz, on| trak_spacing.eval(t, sz, on),
+            );
+            let applied_pre_exact = !pre_exact.is_empty();
+            let mut zero_spacing = std::mem::take(&mut scratch.zero_spacing);
+            let build_ctx = rich::BuildCtx {
+                spec, text, flat_styles, sans, mono, sans_ids: &sans_ids, mono_ids: mono_ids.as_ref(),
+                base_axes: &base_axes, features, ligated_features, unligated: unligated.as_ref(),
+                predicted_family_feats: predicted_family_feats.as_deref(),
+                mono_span_feats: mono_span_feats.as_ref(), default_vars: default_vars.as_slice(),
+                extra_emoji_stacks: &extra_emoji_stacks, extra_emoji_routed: &extra_emoji_routed,
+                pua_stacks: &pua_stacks, pua_routed: &pua_routed, resized_ranges: &resized_ranges,
+                widen: &widen, given_map: &given_map, span_ls: &span_ls, scratch, scale, max_width,
+                align, indented, has_indented_blocks, fit, pretty, mono_style, has_mono_span, stripped,
+                selected_emoji_sans: &selected_emoji_sans, selected_emoji_mono: &selected_emoji_mono,
+                explicit_trak, line_px, rel_ratio, base_spacing, engine_lang, scan, can_record_incr,
+            };
+            let mut bufs = rich::BuildBuffers {
+                arena: &mut arena, compose: &mut compose, engine_boxes: &mut engine_boxes,
+                zero_spacing: &mut zero_spacing, zero_spacing_ready: &mut zero_spacing_ready,
+                final_default_span: &mut final_default_span,
+                final_certified_ascii: &mut final_certified_ascii,
+            };
+            rich::run_build_pass(
+                &build_ctx,
+                &mut rich::BuildTargets {
+                    target: layout, engine_scratch: &mut self.engine_scratch,
+                    fonts: &self.font_state.fonts, aliases: &self.font_state.family_aliases,
+                    preferred_emoji: self.font_state.preferred_emoji.as_deref(),
+                },
+                &mut bufs,
+                recycled_shaped,
+                rich::BuildPass { exact: &pre_exact, weights: &weights, fits: &pre_fits, font_scales: &[], bold: &pre_bold, family_overrides: &[], mono_quant: &no_quant },
+            );
+            let plain_ascii_clean = scan.is_ascii
+                && spans.is_empty() && flat_styles.is_empty() && no_inline_extras
+                && script_runs.is_empty() && !system && base_trak == 0.0 && style.size > 0.0
+                && self.plain_ascii_single_face_clean(layout, predicted_family_feats.as_deref(), scan.has_ctrl);
+            if !plain_ascii_clean {
+                let mut corr = rich::CorrectionCtx {
+                    script_runs: &script_runs, mono_spans: &mut mono_spans, built_mono_spans,
+                    needs_mono_quant, system, weight_map: &weight_map, weights: &mut weights,
+                    pre_fits: &pre_fits, fit_rooms: &fit_rooms, pre_fits_exact_empty, strut,
+                    pre_bold: &pre_bold, base_trak, predicted_tracked, pre_trak_eligible,
+                    applied_pre_exact, pre_exact: &pre_exact, trak_spacing,
+                };
+                self.run_correction_passes(&build_ctx, &mut corr, layout, &mut bufs);
+            }
+            if pre_exact.capacity() > 0 {
+                self.engine_scratch.shaper.put_pre_trak_scratch(pre_exact);
+            }
+            self.finish_post_shape_fallbacks(&build_ctx, layout);
+            if !pre_bold.is_empty() { scratch.dirty |= crate::layout::shape_styles::DIRTY_ROUTES; }
+            if pre_bold.capacity() > 0 { scratch.named_excluded = pre_bold; }
+            scratch.arena = arena;
+            scratch.compose = compose;
+            scratch.engine_boxes = engine_boxes;
+            if !zero_spacing.is_empty() { scratch.dirty |= crate::layout::shape_styles::DIRTY_ZERO_SPACING; }
+            scratch.zero_spacing = zero_spacing;
+            scratch.dirty |= crate::layout::shape_styles::DIRTY_ARENA;
+            let finished = self.finish_cold_layout(
+                layout_rc, recycled_cap, text, max_width, keep, stamp_id,
+                plain_single && !scan.has_newline, plain_single && !scan.has_newline && !pretty,
+                wrap_anywhere, cache, shape_key, key, g,
+            );
+            if let Some(owned_span) = final_default_span
+                && finished.shaped.para_base_levels.is_empty()
+                && finished.shaped.isolate_events.is_empty()
+                && finished.shaped.inline_boxes.is_empty()
+            {
+                let cert = final_certified_ascii.filter(|_| {
+                    finished.shaped.runs.len() == 1 && finished.shaped.faces.len() == 1 && !finished.shaped.base_level.is_rtl()
+                });
+                self.record_incremental_slot(
+                    spec, scale, max_width, keep, stamp_id, base, byte_order,
+                    no_wrap_analysis, allow_keyboard_route, shape_key, key, &finished, owned_span, cert,
+                );
+            }
+            finished
+        })
     }
 
     #[allow(clippy::too_many_arguments)]
