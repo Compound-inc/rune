@@ -85,6 +85,9 @@ pub(super) fn decode_texel_bytes(
         let enc = |v: f32| rune_core::color::srgb_encode(v.clamp(0.0, 1.0)) * a;
         return [enc(r), enc(g), enc(b), a];
     }
+    if c[3] == 255 {
+        return opaque_srgb(c, premultiplied, round_trip);
+    }
     if !premultiplied {
         return [
             (c[0] as f32 / 255.0) * a,
@@ -93,16 +96,15 @@ pub(super) fn decode_texel_bytes(
             a,
         ];
     }
-    if c[3] == 255 {
-        return [
-            round_trip[c[0] as usize],
-            round_trip[c[1] as usize],
-            round_trip[c[2] as usize],
-            1.0,
-        ];
-    }
     let e = |v: u8| rune_core::color::srgb_encode((decoded[v as usize] / a).clamp(0.0, 1.0)) * a;
     [e(c[0]), e(c[1]), e(c[2]), a]
+}
+
+/// An opaque sRGB tap uses the same view as the full decoder, without alpha arithmetic.
+#[inline]
+pub(super) fn opaque_srgb(c: [u8; 4], premultiplied: bool, round_trip: &[f32; 256]) -> [f32; 4] {
+    let channel = |v: u8| if premultiplied { round_trip[v as usize] } else { v as f32 / 255.0 };
+    [channel(c[0]), channel(c[1]), channel(c[2]), 1.0]
 }
 
 /// Each byte's sRGB decode (what an `Rgba8UnormSrgb` texel reads as) and its encode back.

@@ -149,6 +149,24 @@ impl Clip {
         self.spatial.is_some()
     }
 
+    /// A hard scroll clip contributes exactly one at every pixel centre inside its bounds.
+    /// Keep the local clip (including its rounded corners) and all partially covered tiles.
+    pub(crate) fn discard_whole_masks(&mut self, r: [u32; 4]) {
+        let Some(sp) = &self.spatial else { return };
+        // Beyond 2^23 the first or last half-pixel can round onto the clip edge.
+        if sp.opacity != 1.0 || r[2].max(r[3]) > 1 << 23 { return; }
+        for k in 0..usize::from(sp.len) {
+            let [left, top, right, bottom] = sp.clips[k];
+            if sp.fades[k] != [0; 4]
+                || !(left <= r[0] as f32 && top <= r[1] as f32
+                    && right >= r[2] as f32 && bottom >= r[3] as f32)
+            {
+                return;
+            }
+        }
+        self.spatial = None;
+    }
+
     #[inline]
     fn from_raw(rect: [f32; 4], f: [u32; 4], stops: [f32; 2]) -> Clip {
         if f == [0; 4] {

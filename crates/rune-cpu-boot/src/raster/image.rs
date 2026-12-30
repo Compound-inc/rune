@@ -1,9 +1,10 @@
-//! `KIND_IMAGE` tile rasterization: hoisted instance invariants, verified-opaque 1:1 sRGB
-//! `RGBA -> BGRA` span swizzling, and exact scalar fallback for edges, filters, tints, wraps,
-//! Display P3, and scratch layers.
+//! Tile rasterization for `KIND_IMAGE`. Opaque sRGB spans can be copied or bilinearly
+//! filtered straight into the destination. Edges, tints, wraps, other color spaces and
+//! scratch layers still use the full shader.
 
 use super::Painter;
 use super::segments::row_segments;
+use super::super::bin::TILE_W;
 use super::super::blend;
 use super::super::shade::{
     Clip, ImageRow, PreparedImage, is_span_opaque, swizzle_opaque_rgba_to_bgra,
@@ -71,6 +72,13 @@ impl Painter<'_, '_> {
             self.segs = segs;
             return;
         }
+        let mut columns = [(0, 0, 0.); TILE_W as usize];
+        let width = (r[2] - r[0]) as usize;
+        let tile = if self.depth == 0 && width <= columns.len() {
+            prep.bilinear_srgb(r[0], &mut columns[..width])
+        } else {
+            None
+        };
         for (y, seg) in row_segments(&segs, r[1]..r[3]) {
             let py = y as f32 + 0.5;
             let row_alpha = seg.row_alpha(clip, py);
@@ -81,6 +89,11 @@ impl Painter<'_, '_> {
                 continue;
             };
             let (whole, (ia, ib)) = (seg.whole, seg.solid);
+            let direct = if row_alpha == 1.0 {
+                tile.as_ref().and_then(|tile| tile.row(&row))
+            } else {
+                None
+            };
             for (va, vb) in seg.vis.iter() {
                 let left_end = ia.clamp(va, vb);
                 if va < left_end {
@@ -88,7 +101,17 @@ impl Painter<'_, '_> {
                 }
                 let mid_a = ia.max(va);
                 let mid_b = ib.min(vb);
-                for x in mid_a..mid_b {
+                let mut start = mid_a;
+                if let Some(src) = &direct && mid_a < mid_b {
+                    let dst = self.surface.row(mid_a, y, mid_b - mid_a);
+                    for pixel in dst.as_chunks_mut::<4>().0 {
+                        let Some(color) = src.opaque_bgra(start) else { break };
+                        *pixel = color;
+                        start += 1;
+                    }
+                    self.stats.span_px += u64::from(start - mid_a);
+                }
+                for x in start..mid_b {
                     let c = row.sample_interior(&prep, x as f32 + 0.5);
                     if c == [0.0; 4] {
                         continue;

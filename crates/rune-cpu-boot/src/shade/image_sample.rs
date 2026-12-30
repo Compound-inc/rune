@@ -1,12 +1,13 @@
-//! Hoisted per-instance and per-row `KIND_IMAGE` sampling invariants and verified-opaque 1:1 sRGB
-//! `RGBA -> BGRA` span swizzling.
+//! Shared per-instance and per-row `KIND_IMAGE` sampling for the scalar shader and
+//! opaque sRGB spans at native or bilinearly filtered sizes.
 //!
 //! `PreparedImage` validates geometry, flags, wrap mode, atlas bounds, sRGB tables, and 1:1
 //! interior eligibility once per instance instead of repeating them per pixel, keeping exact
 //! bit-for-bit equivalence with [`super::image`].
 
-use super::image::{decode_texel_bytes, image_gamut_from_flags, srgb_tables, wrap_texel};
+use super::image::{decode_texel_bytes, image_gamut_from_flags, opaque_srgb, srgb_tables, wrap_texel};
 use super::super::bin::Solid;
+use super::super::blend;
 use super::{clamp01, mix4, scale4, sd_rounded};
 use rune_paint::{Instance, shader_consts};
 
@@ -285,6 +286,41 @@ impl<'p> PreparedImage<'p> {
         )
     }
 
+    #[inline]
+    fn source_x(&self, px: f32) -> f32 {
+        (px - self.rect[0]) * self.uv[2] / self.rect[2]
+    }
+
+    #[inline]
+    fn linear_columns(&self, uv_x: f32) -> (i32, i32, f32) {
+        let local = uv_x - 0.5;
+        let base = local.floor();
+        let x = self.lo[0].saturating_add(base as i32);
+        let left = x.clamp(self.lo[0], self.hi[0]);
+        let right = x.saturating_add(1).clamp(self.lo[0], self.hi[0]);
+        (left, right, local - base)
+    }
+
+    /// The clamped atlas indices and interpolation weight are the same on every row of a tile.
+    pub(crate) fn bilinear_srgb<'a>(
+        &'a self,
+        start: u32,
+        columns: &'a mut [(i32, i32, f32)],
+    ) -> Option<BilinearTile<'a>> {
+        if self.wrap > 1 || self.nearest_at_centres || self.tinted || self.invert
+            || self.gamut != 0 || self.fill[3] != 1.0
+            || self.lo[0] < 0 || self.hi[0] as u32 >= self.page_width
+        {
+            return None;
+        }
+        for (j, col) in columns.iter_mut().enumerate() {
+            let uv_x = self.source_x((start + j as u32) as f32 + 0.5);
+            if !uv_x.is_finite() { return None; }
+            *col = self.linear_columns(uv_x);
+        }
+        Some(BilinearTile { prep: self, start, columns })
+    }
+
     /// Hoists Y coordinate mapping, wrap reduction, and source row slices once per scanline `y`.
     /// Returns `None` when the row's Y coordinate is non-finite and draws nothing.
     #[inline]
@@ -352,11 +388,59 @@ impl<'p> PreparedImage<'p> {
     }
 }
 
+pub(crate) struct BilinearTile<'a> {
+    prep: &'a PreparedImage<'a>,
+    start: u32,
+    columns: &'a [(i32, i32, f32)],
+}
+
+impl BilinearTile<'_> {
+    #[inline]
+    pub(crate) fn row<'a>(&'a self, row: &ImageRow<'a>) -> Option<BilinearRow<'a>> {
+        let width = self.prep.hi[0] as usize + 1;
+        Some(BilinearRow {
+            tile: self,
+            top: row.row0?.as_chunks::<4>().0.get(..width)?,
+            bottom: row.row1?.as_chunks::<4>().0.get(..width)?,
+            fy: row.fy,
+        })
+    }
+}
+
+/// Atlas rows with every column in the clamped image in bounds.
+pub(crate) struct BilinearRow<'a> {
+    tile: &'a BilinearTile<'a>,
+    top: &'a [[u8; 4]],
+    bottom: &'a [[u8; 4]],
+    fy: f32,
+}
+
+impl BilinearRow<'_> {
+    /// An opaque footprint replaces the destination. Anything else needs the usual shader.
+    #[inline]
+    pub(crate) fn opaque_bgra(&self, x: u32) -> Option<[u8; 4]> {
+        let prep = self.tile.prep;
+        let (l, r, fx) = self.tile.columns[(x - self.tile.start) as usize];
+        let (a, b) = (self.top[l as usize], self.top[r as usize]);
+        let (c, d) = (self.bottom[l as usize], self.bottom[r as usize]);
+        if a[3] & b[3] & c[3] & d[3] != 255 {
+            return None;
+        }
+        if a == b && a == c && a == d {
+            return Some([a[2], a[1], a[0], 255]);
+        }
+        let read = |p| opaque_srgb(p, prep.premultiplied, &prep.tables.1);
+        let top = mix4(read(a), read(b), fx);
+        let bottom = mix4(read(c), read(d), fx);
+        Some(blend::opaque(mix4(top, bottom, self.fy)))
+    }
+}
+
 impl<'p> ImageRow<'p> {
     #[inline]
     fn sample_texel(&self, prep: &PreparedImage<'p>, px: f32) -> [f32; 4] {
         if prep.wrap <= 1 {
-            let uv_x = (px - prep.rect[0]) * prep.uv[2] / prep.rect[2];
+            let uv_x = prep.source_x(px);
             if !uv_x.is_finite() {
                 return [0.0; 4];
             }
@@ -367,12 +451,7 @@ impl<'p> ImageRow<'p> {
                     .clamp(prep.lo[0], prep.hi[0]);
                 return prep.texel_from_row(self.row0, tx);
             }
-            let local_x = uv_x - 0.5;
-            let base_x = local_x.floor();
-            let fx = local_x - base_x;
-            let bx = prep.lo[0].saturating_add(base_x as i32);
-            let tx0 = bx.clamp(prep.lo[0], prep.hi[0]);
-            let tx1 = bx.saturating_add(1).clamp(prep.lo[0], prep.hi[0]);
+            let (tx0, tx1, fx) = prep.linear_columns(uv_x);
             let top = mix4(
                 prep.texel_from_row(self.row0, tx0),
                 prep.texel_from_row(self.row0, tx1),

@@ -1,0 +1,1 @@
+- Software rendering skips per-pixel scroll mask checks on fully covered tiles and writes opaque parts of resized sRGB images directly. It checks all four samples before skipping the destination blend and keeps the usual shader for translucent pixels, rounded edges and layers.

@@ -69,11 +69,15 @@ impl Painter<'_, '_> {
         }
         let mut shifted = *raw;
         shifted.translate(sn.offset[0], sn.offset[1]);
-        let clip = Clip::of_spatial(self.scene.spatial_nodes, sid, &shifted, self.scene.fade_stops);
+        let mut clip = Clip::of_spatial(self.scene.spatial_nodes, sid, &shifted, self.scene.fade_stops);
+        clip.discard_whole_masks(r);
         match kind {
             Kind::Glyph => self.glyph(&shifted, r, &clip),
             Kind::Image => self.image(&shifted, r, &clip),
-            Kind::Rect | Kind::Gradient => self.shaded(&shifted, kind, r, &clip, None),
+            Kind::Rect | Kind::Gradient => {
+                let solid = if clip.has_spatial() { None } else { interior(&shifted) };
+                self.shaded(&shifted, kind, r, &clip, solid);
+            }
             Kind::Shadow => self.shadow(&shifted, r, &clip),
             _ => self.draw_cold(&shifted, kind, sid, r, &clip),
         }

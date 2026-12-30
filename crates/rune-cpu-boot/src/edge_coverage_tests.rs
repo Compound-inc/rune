@@ -98,6 +98,15 @@ fn dashed_inst(
 /// Brute-force per-pixel reference rasterizer for `TOP` box primitives: no tile-edge culling,
 /// no `ShadowRow`, no hole skipping, no flat-span fill, no dashed interior skip.
 fn ref_paint_top(instances: &[Instance], size: (u32, u32), clear: [f32; 4]) -> Vec<u8> {
+    ref_spatial(instances, size, clear, &[])
+}
+
+fn ref_spatial(
+    instances: &[Instance],
+    size: (u32, u32),
+    clear: [f32; 4],
+    nodes: &[rune_paint::SpatialNode],
+) -> Vec<u8> {
     let (w, h) = size;
     let c = clear.map(|v| v.clamp(0.0, 1.0) * 255.0);
     let clear_px = [blend::q(c[2]), blend::q(c[1]), blend::q(c[0]), blend::q(c[3])];
@@ -105,13 +114,20 @@ fn ref_paint_top(instances: &[Instance], size: (u32, u32), clear: [f32; 4]) -> V
     for px in buf.chunks_exact_mut(4) {
         px.copy_from_slice(&clear_px);
     }
-    for i in instances {
+    for raw in instances {
+        let sid = raw.spatial_id();
+        let mut shifted = *raw;
+        if sid != 0 {
+            let [dx, dy] = nodes[usize::from(sid)].offset;
+            shifted.translate(dx, dy);
+        }
+        let i = &shifted;
         let Some(kind) = i.kind() else { continue };
         let b = i.pixel_bounds(w as i32, h as i32);
         if b[2] <= b[0] || b[3] <= b[1] {
             continue;
         }
-        let clip = Clip::of(i);
+        let clip = Clip::of_spatial(nodes, sid, i, [0.; 2]);
         for y in b[1] as u32..b[3] as u32 {
             let py = y as f32 + 0.5;
             for x in b[0] as u32..b[2] as u32 {
@@ -134,6 +150,39 @@ fn ref_paint_top(instances: &[Instance], size: (u32, u32), clear: [f32; 4]) -> V
         }
     }
     buf
+}
+
+#[test]
+fn scroll_masks_keep_local_corners_and_clip_partial_tiles() {
+    use rune_paint::SpatialNode;
+    let (atlas, images) = (Atlas::new(), ImageAtlas::default());
+    let size = (194, 99);
+    let crop = [8.25, 2.5, 182.75, 95.0];
+    let mut card = rect_inst(
+        [-4., -6., 198., 108.], [0.1, 0.4, 0.7, 0.9], [0.; 4], crop, [0; 4],
+    ).with_spatial_id(2);
+    card.round_clip_corners([14.; 4]);
+    let clip = [12.25, 0., 175.5, 92.25];
+    let parent = SpatialNode { clip, ..SpatialNode::IDENTITY };
+    let child = SpatialNode {
+        offset: [1.75, -0.5], meta: 1 << 8, clip: [0., 0., 190., 99.], ..SpatialNode::IDENTITY
+    };
+    let fade = pack_fade([0., 6., 0., 8.], clip, clip);
+    for (outer, inner, spans) in [
+        (parent, child, true),
+        (SpatialNode { fade, ..parent }, child, false),
+        (parent, SpatialNode { opacity: 0.75, ..child }, false),
+    ] {
+        let nodes = [SpatialNode::IDENTITY, outer, inner];
+        let instances = [card];
+        let scene = Scene::new(&instances, &atlas, &images, size, CLEAR)
+            .srgb_blend(true).spatial_nodes(&nodes);
+        let expected = ref_spatial(&instances, size, CLEAR, &nodes);
+        let mut got = vec![0; expected.len()];
+        let report = paint(&scene, &mut Target::new(&mut got, size.0, size.1), 2).unwrap();
+        assert!(got == expected);
+        assert_eq!(report.span_px > 0, spans);
+    }
 }
 
 /// Brute-force `Rgba16Float` layer reference rasterizer for `depth > 0` parity checks.

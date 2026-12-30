@@ -566,3 +566,71 @@ fn image_under_occluder_and_inside_opacity_layer_matches_reference() {
         );
     }
 }
+
+#[test]
+fn opaque_bilinear_spans_match_the_shader_at_fractional_positions() {
+    let mut images = ImageAtlas::default();
+    let _guard = place_pixels(&mut images, 4, 7, [151, 19, 78, 255].repeat(28));
+    let source = place_pixels(&mut images, 33, 21, make_rgba_pattern(33, 21, |_, _| 255));
+    let uniform = place_pixels(&mut images, 5, 7, [201, 0, 17, 255].repeat(35));
+    let clear = [0.06, 0.13, 0.17, 1.0];
+    for flags in [0, sc::IMAGE_FLAG_PREMULTIPLIED] {
+        for placed in [source, uniform] {
+            for rect in [
+                [-2.25, -1.125, 68.375, 56.5],
+                [20.375, 19.75, 9.75, 11.25],
+                [0.5, 0.5, 101.75, 44.25],
+            ] {
+                let mut image = image_inst(rect, placed, flags, 1);
+                image.radii = [3.25; 4];
+                let result = assert_matches_oracle(
+                    "fractional opaque bilinear",
+                    &[image], &images, (96, 64), clear,
+                );
+                assert!(result.span_px > 0);
+                assert!(result.shaded_px > 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn bilinear_spans_need_both_rows_and_the_entire_crop() {
+    let mut images = ImageAtlas::default();
+    let source = place_pixels(&mut images, 3, 2, [17, 37, 59, 255].repeat(6));
+    let mut image = image_inst([0.0, 0.0, 6.0, 4.0], source, 0, 1);
+    let bytes = [255; 24];
+    for (offset, length, eligible) in [
+        (0., 24, true),
+        (0., 23, false),
+        (0., 12, false),
+        (-1., 24, false),
+        (1., 24, false),
+    ] {
+        image.uv = [offset, 0., 3., 2.];
+        let page = Image::untracked(3, std::borrow::Cow::Borrowed(&bytes[..length]));
+        let prep = PreparedImage::new(&image, &page).unwrap();
+        let row = prep.prepare_row(1).unwrap();
+        let mut columns = [(0, 0, 0.); 6];
+        let tile = prep.bilinear_srgb(0, &mut columns);
+        assert_eq!(tile.as_ref().and_then(|tile| tile.row(&row)).is_some(), eligible);
+    }
+}
+
+#[test]
+fn the_first_translucent_tap_ends_the_opaque_run() {
+    let mut images = ImageAtlas::default();
+    let rgba = make_rgba_pattern(37, 13, |x, y| {
+        if x == 12 && y % 2 == 0 { 48 } else { 255 }
+    });
+    let source = place_pixels(&mut images, 37, 13, rgba);
+    let mut image = image_inst([0.0, 0.0, 61.0, 22.0], source, 0, 1);
+    for flags in [0, sc::IMAGE_FLAG_PREMULTIPLIED] {
+        image.params[2] = flags as f32;
+        let stats = assert_matches_oracle(
+            "translucent bilinear tap",
+            &[image], &images, (61, 22), [0.09, 0.7, 0.03, 1.0],
+        );
+        assert!(stats.span_px > 0 && stats.shaded_px > 0);
+    }
+}

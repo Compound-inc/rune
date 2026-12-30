@@ -28,7 +28,14 @@ fn clamp01(x: f32) -> f32 {
 }
 
 fn mix4(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
-    std::array::from_fn(|c| a[c] * (1.0 - t) + b[c] * t)
+    // Explicit lanes avoid a loop and array copies in size-optimized WebAssembly.
+    let s = 1.0 - t;
+    [
+        a[0] * s + b[0] * t,
+        a[1] * s + b[1] * t,
+        a[2] * s + b[2] * t,
+        a[3] * s + b[3] * t,
+    ]
 }
 
 fn scale4(a: [f32; 4], k: f32) -> [f32; 4] {
