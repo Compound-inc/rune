@@ -906,6 +906,13 @@ the list above, `web-browser` already implies `text-full`, `icons`, `uber-shader
 `text-selection`. Add optional features such as `css-grid`, `virtual-list`, `layer-effects`, `json`,
 `svg`, `png`, `animated`, or `web-video` as needed.
 
+For `wasm32-unknown-unknown` applications that use the DOM mirror alone, replace
+`a11y-tree` with `web-a11y`. This retains the browser's accessible names, ARIA state,
+live regions, focus, editing, and DOM actions. The separate platform-free tree, JSON
+tree dumps, audits, and requests by key, role or tree node ID require `a11y-tree`.
+Keep `a11y-tree` for tests that inspect snapshots or turn on `accessibility` for native
+screen readers. Both include `web-a11y`.
+
 Because Cargo features are additive, any workspace crate or third-party dependency that enables
 default features on `rune` or `rune-core` (or enables `jspi` directly) turns `rune-core/jspi` back
 on for the entire `wasm32` build. First-party companion crates (`rune-kit`, `rune-mermaid`,

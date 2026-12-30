@@ -20,7 +20,8 @@ default = [
     "json",
     "text-edit",
 ]
-a11y-tree = ["dep:rune-a11y", "rune-el/a11y-tree", "rune-runtime/a11y-tree"]
+web-a11y = ["dep:rune-a11y", "rune-el/a11y-tree", "rune-runtime/a11y-tree"]
+a11y-tree = ["web-a11y"]
 accessibility = [
     "a11y-tree",
     "rune-a11y?/android",

@@ -288,8 +288,17 @@ fn lean_wasm_gates_native_a11y_hooks_while_keeping_a11y_tree_and_web_mirror_hook
     let src_lines: Vec<&str> = SRC.lines().collect();
     let mod_attrs = preceding_attrs_compact(&src_lines, line_index(&src_lines, "mod a11y_bootstrap {"));
     assert!(
-        mod_attrs.contains("any(feature=\"a11y-tree\",test)"),
-        "`mod a11y_bootstrap` must be enabled whenever `a11y-tree` (or `test`) is enabled: {mod_attrs}",
+        mod_attrs.contains("any(feature=\"web-a11y\",test)"),
+        "`web-a11y` must install the browser mirror hooks: {mod_attrs}",
+    );
+    const FEATURES: &str = include_str!("../../../rune-runtime-a11y/Cargo.toml");
+    assert!(FEATURES.lines().any(|line| {
+        line.starts_with("a11y-tree = ") && line.contains("\"web-a11y\"")
+    }));
+    let compact: String = SRC.chars().filter(|ch| !ch.is_whitespace()).collect();
+    assert!(
+        compact.contains("BUILD_TREE:bool=cfg!(any(feature=\"a11y-tree\",test,not(all(target_arch=\"wasm32\",target_os=\"unknown\")),));"),
+        "full tree hooks must stay active for tests, native hosts and the a11y-tree feature",
     );
 
     let (_, boot) = SRC
@@ -308,18 +317,26 @@ fn lean_wasm_gates_native_a11y_hooks_while_keeping_a11y_tree_and_web_mirror_hook
         .split_once("..DEFAULT_A11Y")
         .expect("expected `..DEFAULT_A11Y` update");
 
+    fn tree_hooks(tail: &str) -> &str {
+        tail.split_once("if BUILD_TREE {").expect("tree hook gate").1
+            .split_once("\n        }").expect("end of tree hook gate").0
+    }
+    let tree_edit = tree_hooks(edit_tail);
+    let tree = tree_hooks(gated_tail);
+
     for kept_edit in [
         "a11y_edit_set_value:",
         "a11y_edit_replace:",
         "a11y_edit_select:",
-        "a11y_field_select_bytes:",
-        "a11y_input_props:",
-        "a11y_long_field_build_lines_box:",
+        "a11y_input_drawn_text:",
     ] {
         assert!(
             edit_base.contains(kept_edit),
-            "`install_edit_a11y_hooks` must keep `{kept_edit}` active whenever `a11y-tree` is enabled",
+            "the DOM mirror needs `{kept_edit}` even without tree snapshots",
         );
+    }
+    for field in ["a11y_field_select_bytes", "a11y_input_props", "a11y_long_field_build_lines_box"] {
+        assert!(tree_edit.contains(&format!("hooks.{field} =")), "missing tree edit hook {field}");
     }
     for gated_edit in [
         "hooks.a11y_hash_input_node_print",
@@ -342,15 +359,21 @@ fn lean_wasm_gates_native_a11y_hooks_while_keeping_a11y_tree_and_web_mirror_hook
         "`install_grid_a11y_hooks` must remain active whenever `a11y-tree` is enabled: {grid_attrs}",
     );
 
+    assert!(compact.contains("ifBUILD_TREE{register_grid_a11y_bootstrap(install_grid_a11y_hooks);}"));
+    for field in [
+        "accessibility_tree",
+        "accessibility_json",
+        "audit",
+        "audit_redacted",
+        "action",
+        "action_fenced",
+        "set_scroll_offset_fenced",
+        "accessibility_action",
+    ] {
+        assert!(tree.contains(&format!("hooks.{field} =")), "missing tree hook {field}");
+        assert!(!base_literal.lines().any(|line| line.trim_start().starts_with(&format!("{field}:"))), "DOM mirror retains {field}");
+    }
     for kept in [
-        "accessibility_tree:",
-        "accessibility_json:",
-        "audit:",
-        "audit_redacted:",
-        "action:",
-        "action_fenced:",
-        "set_scroll_offset_fenced:",
-        "accessibility_action:",
         "verify_queued_fence:",
         "action_ancestor:",
         "queue_delegate:",
@@ -373,13 +396,13 @@ fn lean_wasm_gates_native_a11y_hooks_while_keeping_a11y_tree_and_web_mirror_hook
     ] {
         assert!(
             base_literal.contains(kept),
-            "`a11y-tree` / web DOM mirror hook `{kept}` must remain active whenever `a11y-tree` is enabled",
+            "the DOM mirror needs `{kept}` even without tree snapshots",
         );
     }
 
-    let base_lines: Vec<&str> = base_literal.lines().collect();
-    let json_idx = line_index(&base_lines, "accessibility_json: crate::a11y::tree::accessibility_json,");
-    let json_attrs = preceding_attrs_compact(&base_lines, json_idx);
+    let tree_lines: Vec<&str> = tree.lines().collect();
+    let json_idx = line_index(&tree_lines, "hooks.accessibility_json = crate::a11y::tree::accessibility_json;");
+    let json_attrs = preceding_attrs_compact(&tree_lines, json_idx - 1);
     assert!(
         json_attrs.contains("feature=\"json\"") && !json_attrs.contains("target_arch=\"wasm32\""),
         "`accessibility_json` must be gated on `feature = \"json\"` alongside `a11y-tree` (not `target_arch = \"wasm32\"`): {json_attrs}",

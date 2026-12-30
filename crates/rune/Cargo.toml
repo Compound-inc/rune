@@ -491,11 +491,12 @@ uber-shaders = ["full-runtime", "rune-gpu/uber-shaders", "rune-render-core/uber-
 gles = []
 metal-ray-query = []
 wgpu-metal-fallback = ["rune-host?/wgpu-metal-fallback"]
-# Accessibility tree builder, audit rules, semantic actions, and `rune-a11y` data model
-# (`crates/rune/src/a11y/**` and `rune-a11y`). Enabled by `default`, implied by `accessibility`,
-# and enabled in unit-test builds. Disable with `default-features = false` so lean builds omit
-# `rune-a11y` and compile no-op stubs (`a11y_stub.rs`).
-a11y-tree = ["full-runtime", "dep:rune-a11y", "rune-el/a11y-tree", "rune-runtime/a11y-tree", "rune-runtime-a11y/a11y-tree", "rune-runtime-paint/a11y-tree", "rune-host/a11y-tree"]
+# Browser DOM mirror, accessible names and DOM actions. Use with `web-browser` and
+# `default-features = false` when the application does not inspect the native tree.
+web-a11y = ["full-runtime", "dep:rune-a11y", "rune-el/a11y-tree", "rune-runtime/a11y-tree", "rune-runtime-a11y/web-a11y", "rune-runtime-paint/a11y-tree", "rune-host/a11y-tree"]
+# Adds platform-independent tree snapshots, audits and test actions by key or role. Enabled by
+# default and implied by `accessibility`. Omitting both features uses the no-op stubs.
+a11y-tree = ["web-a11y", "rune-runtime-a11y/a11y-tree"]
 # Every window and overlay exposes its elements to the OS accessibility API through `rune-a11y`:
 # UI Automation on Windows, NSAccessibility on macOS, AT-SPI on Linux, AccessibilityNodeProvider
 # on Android, and UIAccessibility on iOS (README, "Accessibility"). Nothing is built until an

@@ -12,9 +12,9 @@
 #[allow(unused_imports, ambiguous_glob_reexports)]
 pub use rune_runtime::*;
 
-#[cfg(any(feature = "a11y-tree", test))]
+#[cfg(any(feature = "web-a11y", test))]
 pub mod a11y;
-#[cfg(not(any(feature = "a11y-tree", test)))]
+#[cfg(not(any(feature = "web-a11y", test)))]
 #[path = "a11y_stub.rs"]
 pub mod a11y;
 #[doc(hidden)]
@@ -121,8 +121,15 @@ pub mod a11y_ext {
 #[allow(unused_imports)]
 pub use runtime::web::ext as web_ext;
 
-#[cfg(any(feature = "a11y-tree", test))]
+#[cfg(any(feature = "web-a11y", test))]
 mod a11y_bootstrap {
+    // Desktop adapters and the public snapshot API both consume the platform-free tree.
+    const BUILD_TREE: bool = cfg!(any(
+        feature = "a11y-tree",
+        test,
+        not(all(target_arch = "wasm32", target_os = "unknown")),
+    ));
+
     #[cfg(any(
         not(all(target_arch = "wasm32", target_os = "unknown")),
         test,
@@ -153,42 +160,28 @@ mod a11y_bootstrap {
             DEFAULT_EDIT_A11Y, EditA11yHooks, register_edit_a11y,
         };
 
-        // Keep tree-snapshot and semantic-action slots active whenever `a11y-tree` is enabled
-        // (including `wasm32` without native `accessibility`); leave only the incremental
-        // OS-adapter fingerprint/hash slots at `DEFAULT_EDIT_A11Y` on lean `wasm32`.
-        #[cfg_attr(
-            all(
-                target_arch = "wasm32",
-                not(any(
-                    feature = "accessibility",
-                    feature = "headless",
-                    feature = "devtools",
-                    feature = "tooling",
-                    test,
-                    feature = "test-helpers",
-                )),
-            ),
-            allow(unused_mut)
-        )]
         let mut hooks = EditA11yHooks {
             a11y_edit_set_value: crate::a11y::actions::edit_set_value,
             a11y_edit_replace: crate::a11y::actions::edit_replace,
             a11y_edit_select: crate::a11y::actions::edit_select,
-            a11y_field_display_misspelled: crate::a11y::text::field_display_misspelled,
-            a11y_field_display_misspelled_in_bands:
-                crate::a11y::text::field_display_misspelled_in_bands,
-            a11y_split_lines_for_spelling: crate::a11y::text::split_lines_for_spelling,
-            a11y_split_lines_for_spelling_with: crate::a11y::text::split_lines_for_spelling_with,
-            a11y_field_select_bytes: crate::a11y::actions::field_select_bytes_impl,
-            a11y_field_selection: crate::a11y::text::field_selection_impl,
-            a11y_field_display_selection: crate::a11y::text::field_display_selection_impl,
             a11y_input_drawn_text: crate::a11y::text::input_drawn_text_impl,
-            a11y_input_drawn_len: crate::a11y::text::input_drawn_len_impl,
-            a11y_input_props: crate::a11y::text::input_props_impl,
-            a11y_uses_long_field: crate::a11y::text::uses_long_field_impl,
-            a11y_long_field_build_lines_box: crate::a11y::text::build_lines_box_impl,
             ..DEFAULT_EDIT_A11Y
         };
+        if BUILD_TREE {
+            hooks.a11y_field_display_misspelled = crate::a11y::text::field_display_misspelled;
+            hooks.a11y_field_display_misspelled_in_bands =
+                crate::a11y::text::field_display_misspelled_in_bands;
+            hooks.a11y_split_lines_for_spelling = crate::a11y::text::split_lines_for_spelling;
+            hooks.a11y_split_lines_for_spelling_with =
+                crate::a11y::text::split_lines_for_spelling_with;
+            hooks.a11y_field_select_bytes = crate::a11y::actions::field_select_bytes_impl;
+            hooks.a11y_field_selection = crate::a11y::text::field_selection_impl;
+            hooks.a11y_field_display_selection = crate::a11y::text::field_display_selection_impl;
+            hooks.a11y_input_drawn_len = crate::a11y::text::input_drawn_len_impl;
+            hooks.a11y_input_props = crate::a11y::text::input_props_impl;
+            hooks.a11y_uses_long_field = crate::a11y::text::uses_long_field_impl;
+            hooks.a11y_long_field_build_lines_box = crate::a11y::text::build_lines_box_impl;
+        }
         #[cfg(any(
             not(target_arch = "wasm32"),
             feature = "accessibility",
@@ -242,38 +235,13 @@ mod a11y_bootstrap {
     #[cold]
     #[inline(never)]
     fn install_a11y_hooks() {
-        // Ensure companion sub-table bootstraps are published before `A11Y_HOOK`.
-        #[cfg(feature = "text-edit")]
-        rune_runtime::runtime::hooks::edit::register_edit_a11y_bootstrap(install_edit_a11y_hooks);
-        register_grid_a11y_bootstrap(install_grid_a11y_hooks);
-        // Whenever `a11y-tree` is enabled, keep platform-free tree snapshots, JSON serialization
-        // (when `json` is enabled), audits, semantic actions, and web DOM mirror hooks active.
-        // Native OS-adapter activation, incremental sync/pacing, covered-window pacing, and iOS
-        // text-line slots stay at `DEFAULT_A11Y` on browser `wasm32-unknown-unknown` (outside
-        // `test` and `test-helpers`, even when `accessibility`, `headless`, `devtools`, or
-        // `tooling` is enabled) so LTO can dead-strip them; disabling `a11y-tree` skips this
-        // entire module and falls back to `DEFAULT_A11Y`.
-        #[cfg_attr(
-            all(
-                target_arch = "wasm32",
-                target_os = "unknown",
-                not(any(test, feature = "test-helpers")),
-            ),
-            allow(unused_mut)
-        )]
+        register_companions();
+        // The DOM mirror queues actions by path. Only platform or test clients submit
+        // raw requests by tree node ID via `action` or `action_fenced`.
         let mut hooks = A11yHooks {
-            accessibility_tree: crate::a11y::tree::accessibility_tree,
-            #[cfg(any(feature = "json", any(test, feature = "test-helpers")))]
-            accessibility_json: crate::a11y::tree::accessibility_json,
-            audit: crate::a11y::audit::audit,
-            audit_redacted: crate::a11y::audit::audit_redacted,
-            action: crate::a11y::actions::action,
-            action_fenced: crate::a11y::actions::action_fenced,
-            set_scroll_offset_fenced: crate::a11y::actions::set_scroll_offset_fenced,
             verify_queued_fence: crate::a11y::actions::verify_queued_fence,
             action_ancestor: crate::a11y::actions::action_ancestor,
             queue_delegate: crate::a11y::actions::queue_delegate,
-            accessibility_action: crate::a11y::actions::accessibility_action,
             run_action: crate::a11y::actions::run,
             role: crate::a11y::node::role,
             #[cfg(any(
@@ -306,6 +274,19 @@ mod a11y_bootstrap {
             inline_link_accessible_name: crate::a11y::node::inline_link_accessible_name,
             ..DEFAULT_A11Y
         };
+        if BUILD_TREE {
+            hooks.accessibility_tree = crate::a11y::tree::accessibility_tree;
+            #[cfg(any(feature = "json", test, feature = "test-helpers"))]
+            {
+                hooks.accessibility_json = crate::a11y::tree::accessibility_json;
+            }
+            hooks.audit = crate::a11y::audit::audit;
+            hooks.audit_redacted = crate::a11y::audit::audit_redacted;
+            hooks.action = crate::a11y::actions::action;
+            hooks.action_fenced = crate::a11y::actions::action_fenced;
+            hooks.set_scroll_offset_fenced = crate::a11y::actions::set_scroll_offset_fenced;
+            hooks.accessibility_action = crate::a11y::actions::accessibility_action;
+        }
         #[cfg(any(
             not(all(target_arch = "wasm32", target_os = "unknown")),
             test,
@@ -347,11 +328,17 @@ mod a11y_bootstrap {
         register_a11y(hooks);
     }
 
-    pub(crate) fn register() {
-        // Publish companion sub-table bootstraps strictly before the primary `A11Y_HOOK` bootstrap.
+    fn register_companions() {
         #[cfg(feature = "text-edit")]
         rune_runtime::runtime::hooks::edit::register_edit_a11y_bootstrap(install_edit_a11y_hooks);
-        register_grid_a11y_bootstrap(install_grid_a11y_hooks);
+        if BUILD_TREE {
+            register_grid_a11y_bootstrap(install_grid_a11y_hooks);
+        }
+    }
+
+    pub(crate) fn register() {
+        // Publish companion sub-table bootstraps before the primary `A11Y_HOOK` bootstrap.
+        register_companions();
         register_a11y_bootstrap(install_a11y_hooks);
     }
 }
@@ -362,7 +349,7 @@ mod a11y_bootstrap {
 /// safe to invoke from pre-main native constructors.
 #[doc(hidden)]
 pub fn register_a11y_hooks() {
-    #[cfg(any(feature = "a11y-tree", test))]
+    #[cfg(any(feature = "web-a11y", test))]
     a11y_bootstrap::register();
 }
 
