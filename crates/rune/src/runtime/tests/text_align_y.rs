@@ -439,14 +439,12 @@ fn accessibility_tree_web_mirror_html_export_and_idle_frame_respect_align_y() {
     let mut rt = Runtime::new(state, view, (360.0, 340.0), Env::new(true, 1.0));
     rt.frame(0.0);
 
-    // AccessKit TextRun bounds shift down by 18pt on the centred input vs 0pt on the default input.
-    let tree = rt.accessibility_tree();
-    let run_y = |prefix: &str| -> f64 {
-        tree.nodes.iter()
-            .find(|(_, n)| n.role() == rune_a11y::Role::TextRun && n.value().is_some_and(|v| v.starts_with(prefix)))
-            .and_then(|(_, n)| n.bounds())
-            .expect("TextRun bounds")
-            .y0
+    let runs = text_run_bounds(rt.accessibility_tree());
+    let run_y = |prefix: &str| {
+        runs.iter()
+            .find(|(value, _)| value.starts_with(prefix))
+            .expect("input TextRun")
+            .1.y0
     };
     let cr = rect_of(&rt, "centered-field");
     let pr = rect_of(&rt, "plain-field");

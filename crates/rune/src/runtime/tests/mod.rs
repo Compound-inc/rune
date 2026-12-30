@@ -145,3 +145,17 @@ pub(super) use rune_runtime::runtime::frame::step::MID_FRAME;
 fn duplicate_view(_: &(), _: &mut Cx<()>) -> El {
     col().children([el().key("card"), el().key("card")])
 }
+
+fn text_run_bounds(update: rune_a11y::TreeUpdate) -> Vec<(String, rune_a11y::Rect)> {
+    use rune_a11y::{A11yTree, FilterResult, Role};
+
+    // TextRun bounds are local to their owner. Resolve ancestor transforms in document order.
+    let tree = A11yTree::new(update, true);
+    tree.root()
+        .filtered_children(|node| match node.role() {
+            Role::TextRun => FilterResult::Include,
+            _ => FilterResult::ExcludeNode,
+        })
+        .map(|run| (run.raw_value().unwrap_or_default().to_owned(), run.bounding_box().expect("TextRun bounds")))
+        .collect()
+}

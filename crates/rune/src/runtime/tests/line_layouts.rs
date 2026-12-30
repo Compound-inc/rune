@@ -132,13 +132,7 @@ fn text_input_paint_caret_hit_test_and_a11y_match_per_line_offsets() {
     );
 
     // 5. Accessibility text runs reflect exact per-line x-origins (outdent, hanging continuation, blank).
-    let tree = rt.accessibility_tree();
-    let runs: Vec<_> = tree
-        .nodes
-        .iter()
-        .filter(|(_, n)| n.role() == rune_a11y::Role::TextRun)
-        .map(|(_, n)| (n.value().unwrap_or_default().to_owned(), n.bounds().unwrap()))
-        .collect();
+    let runs = text_run_bounds(rt.accessibility_tree());
     let heading_run = runs.iter().find(|(v, _)| v.starts_with("##")).expect("heading run");
     assert!(
         (heading_run.1.x0 - f64::from(content_x - 40.0)).abs() < 1.5,
