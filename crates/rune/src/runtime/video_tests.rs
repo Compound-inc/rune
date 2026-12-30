@@ -123,6 +123,15 @@ fn assert_ready_frame_step(v: &Video, rt: &mut crate::Runtime<Video>) {
     assert!(!rt.frame(0.0));
     assert!((v.time() - 0.6).abs() < 1e-6, "{}", v.time());
     assert!((v.presented_time().unwrap() - 0.5).abs() < 1e-3, "{:?}", v.presented_time());
+    #[cfg(target_os = "linux")]
+    {
+        v.step(1);
+        assert!(!rt.frame(0.0));
+        assert!((v.presented_time().unwrap() - 0.75).abs() < 1e-3, "{:?}", v.presented_time());
+        v.step(-3);
+        assert!(!rt.frame(0.0));
+        assert!(v.presented_time().unwrap().abs() < 1e-3, "{:?}", v.presented_time());
+    }
 }
 
 #[cfg(not(any(all(target_os = "macos", feature = "macos-media"), all(target_os = "windows", feature = "windows-media"))))]
@@ -135,7 +144,14 @@ fn assert_unavailable_frame_step(v: &Video) {
 
 #[test]
 fn frame_duration_presented_time_and_step_work_through_rune_reexport() {
-    let v = Video::file(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rgbw.mp4"));
+    assert_headless_frame_step(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rgbw.mp4"));
+    // B-frames in this clip offset the first buffer's PTS from stream time.
+    #[cfg(target_os = "linux")]
+    assert_headless_frame_step(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quadrants-rot90.mp4"));
+}
+
+fn assert_headless_frame_step(path: &str) {
+    let v = Video::file(path);
     assert_eq!(v.frame_duration(), None);
     assert_eq!(v.presented_time(), None);
     let mut rt = crate::Runtime::new(v.clone(), view, (32.0, 18.0), crate::Env::new(true, 2.0));

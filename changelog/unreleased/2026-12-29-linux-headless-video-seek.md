@@ -1,0 +1,1 @@
+- On Linux, headless video can step and seek without hanging on queued frames and reports picture timestamps in stream time, including clips with B-frames.

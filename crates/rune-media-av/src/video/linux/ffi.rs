@@ -12,7 +12,7 @@ mod element;
 pub(crate) use element::GstElementRef;
 
 use super::abi::{
-    GError, GST_MAP_READ, GST_MESSAGE_ASYNC_DONE, GST_MESSAGE_DURATION_CHANGED, GST_MESSAGE_EOS,
+    GError, GST_FORMAT_TIME, GST_MAP_READ, GST_MESSAGE_ASYNC_DONE, GST_MESSAGE_DURATION_CHANGED, GST_MESSAGE_EOS,
     GST_MESSAGE_ERROR, GST_STREAM_TYPE_AUDIO, GstApi, GstBuffer, GstMapInfo, GstMessage,
     take_gerror,
 };
@@ -23,7 +23,7 @@ use super::caps::{
 };
 use super::lifecycle::DmabufLifecycle;
 use crate::frame::plane_pool::{PlaneBufferPool, PooledByteFrame};
-use super::state::{DecodedFrame, format_gst_error, gst_ns_to_secs, is_gst_not_negotiated};
+use super::state::{DecodedFrame, GST_CLOCK_TIME_NONE, format_gst_error, gst_ns_to_secs, is_gst_not_negotiated};
 use crate::native_surface::ByteFrame;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::ptr;
@@ -286,10 +286,23 @@ impl GstSampleRef {
         let ParsedSampleCaps::Ready { caps, .. } = parse_caps(self.api, caps_ptr)? else {
             return Err("unexpected DMA_DRM caps on headless CPU decoder".into());
         };
-        // SAFETY: `buf_ptr` is a live `GstBuffer*` matching GStreamer 1.0's public struct layout.
-        let pts = gst_ns_to_secs(unsafe { (*buf_ptr.cast::<GstBuffer>()).pts });
+        // A container can offset buffer PTS for reordered pictures. Compare the decoded
+        // picture with the virtual clock in stream time, just like GStreamer seek targets.
+        // SAFETY: The sample owns both the live buffer and its borrowed segment.
+        let pts = unsafe {
+            let position = (*buf_ptr.cast::<GstBuffer>()).pts;
+            let segment = self.api.gst_sample_get_segment.map_or(ptr::null(), |get| get(self.ptr));
+            if position != GST_CLOCK_TIME_NONE
+                && !segment.is_null()
+                && let Some(stream_time) = self.api.gst_segment_to_stream_time
+            {
+                stream_time(segment, GST_FORMAT_TIME, position)
+            } else {
+                position
+            }
+        };
         let frame = unpack_mapped_bytes(self.api, buf_ptr, &caps)?;
-        Ok((frame, caps, pts))
+        Ok((frame, caps, gst_ns_to_secs(pts)))
     }
 
     fn caps_and_buffer(&self) -> Result<(*const c_void, *mut c_void), String> {

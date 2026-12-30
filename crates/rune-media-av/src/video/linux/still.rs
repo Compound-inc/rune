@@ -32,7 +32,10 @@ impl StillDecoder {
         let api = gst_api()?;
         let resolved = resolve_source_for_open(source, headers)?;
         let pipe = GstPipeline::build(api, &resolved, headers, kind, true)?;
-        if pipe.playbin().set_state(GstState::Paused) == GstStateChange::Failure {
+        // The headless appsink holds one frame without dropping. Let it block the decoder
+        // between pulls. Pausing a full sink here can deadlock with its streaming thread.
+        let state = if kind == Kind::Video { GstState::Playing } else { GstState::Paused };
+        if pipe.playbin().set_state(state) == GstStateChange::Failure {
             let mut msg = "failed to open media with GStreamer".to_owned();
             while let Some(ev) = pipe.bus().pop() {
                 if let BusEvent::Error { message, .. } = ev {
@@ -70,8 +73,8 @@ impl StillDecoder {
             .as_ref()
             .ok_or_else(|| "missing GStreamer video appsink".to_owned())?;
         let sample = sink
-            .appsink_try_pull_preroll(GST_SECOND)
-            .ok_or_else(|| "GStreamer did not produce a preroll video frame".to_owned())?;
+            .appsink_try_pull_sample(GST_SECOND)
+            .ok_or_else(|| "GStreamer did not produce a first video frame".to_owned())?;
         let (frame, caps, pts) = sample.unpack()?;
         let meta = Meta {
             duration,
@@ -87,17 +90,19 @@ impl StillDecoder {
         Ok((Some(still), meta))
     }
 
-    pub(super) fn decode_at(&mut self, at: f64) -> Result<(ByteFrame, f64), String> {
+    pub(super) fn decode_at(&mut self, at: f64, frame_step: f64) -> Result<(ByteFrame, f64), String> {
         let at = sanitize_time(at);
         let shows = |t: f64| t <= at + 1e-6;
-        let reads_on = self.current.as_ref().is_some_and(|(t, _)| shows(*t) && at - *t < 1.0);
+        let span = (MAX_STILL_SCAN - 2) as f64 * frame_step;
+        let reads_on = self.current.as_ref().is_some_and(|(t, _)| shows(*t) && at - *t < span.min(1.0));
         if !reads_on {
-            if !self.pipe.playbin().seek(1.0, secs_to_gst_ns(at), true) {
-                return Err("GStreamer seek failed".into());
-            }
-            self.wait_async_done()?;
-            self.current = None;
+            // Accurate seeks clip the first buffer's PTS to the seek point. Start at the
+            // preceding keyframe unless it falls outside the bounded forward scan.
             self.next = None;
+            self.current = Some(match self.seek_frame(at, false) {
+                Ok((pts, frame)) if shows(pts) && at - pts < span => (pts, frame),
+                _ => self.seek_frame((at - frame_step).max(0.0), true)?,
+            });
         }
         if let Some((t, _)) = &self.next {
             if !shows(*t) {
@@ -109,22 +114,29 @@ impl StillDecoder {
             }
             self.current = self.next.take();
         }
-        if self.current.is_none()
-            && let Some(sink) = &self.pipe.appsink
-            && let Some(sample) = sink.appsink_try_pull_preroll(GST_SECOND)
-        {
-            let (frame, _, pts) = sample.unpack()?;
-            self.current = Some((sanitize_time(pts.unwrap_or(at)), frame));
-        }
-        if self.current.as_ref().is_some_and(|(t, _)| shows(*t)) {
-            let _state = self.pipe.playbin().set_state(GstState::Playing);
-            self.scan_until(at)?;
-            let _state = self.pipe.playbin().set_state(GstState::Paused);
+        if self.current.as_ref().is_some_and(|(t, _)| shows(*t)) && !self.scan_until(at)? {
+            // Variable frame rates can exceed the estimated scan budget.
+            self.current = Some(self.seek_frame(at, true)?);
         }
         self.current
             .as_ref()
             .map(|(t, f)| (clone_byte_frame(f), *t))
             .ok_or_else(|| "no video frame at that time".to_owned())
+    }
+
+    fn seek_frame(&self, at: f64, exact: bool) -> Result<(f64, ByteFrame), String> {
+        if !self.pipe.playbin().seek(1.0, secs_to_gst_ns(at), exact) {
+            return Err("GStreamer seek failed".into());
+        }
+        self.wait_async_done()?;
+        let sample = self
+            .pipe
+            .appsink
+            .as_ref()
+            .and_then(|sink| sink.appsink_try_pull_sample(GST_SECOND))
+            .ok_or_else(|| "no video frame at that time".to_owned())?;
+        let (frame, _, pts) = sample.unpack()?;
+        Ok((sanitize_time(pts.unwrap_or(at)), frame))
     }
 
     fn wait_async_done(&self) -> Result<(), String> {
@@ -143,7 +155,7 @@ impl StillDecoder {
         }
     }
 
-    fn scan_until(&mut self, max_time: f64) -> Result<(), String> {
+    fn scan_until(&mut self, max_time: f64) -> Result<bool, String> {
         let shows = |t: f64| t <= max_time + 1e-6;
         let sink = self
             .pipe
@@ -154,22 +166,22 @@ impl StillDecoder {
             while let Some(ev) = self.pipe.bus().pop() {
                 match ev {
                     BusEvent::Error { message, .. } => return Err(message),
-                    BusEvent::Eos => return Ok(()),
+                    BusEvent::Eos => return Ok(true),
                     _ => {}
                 }
             }
             let Some(sample) = sink.appsink_try_pull_sample(250_000_000) else {
-                break;
+                return Ok(true);
             };
             let (frame, _, pts) = sample.unpack()?;
             let t = sanitize_time(pts.unwrap_or(max_time));
             if !shows(t) && self.current.is_some() {
                 self.next = Some((t, frame));
-                break;
+                return Ok(true);
             }
             self.current = Some((t, frame));
         }
-        Ok(())
+        Ok(false)
     }
 }
 

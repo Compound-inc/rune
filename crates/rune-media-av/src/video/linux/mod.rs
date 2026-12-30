@@ -233,7 +233,7 @@ pub(super) fn decode(
         .still
         .as_mut()
         .ok_or_else(|| "no playable video track".to_owned())?
-        .decode_at(req.at)?;
+        .decode_at(req.at, req.frame_step)?;
     Ok((VirtualPicture::Bytes { frame, orient: Orient::UP }, pts))
 }
 
