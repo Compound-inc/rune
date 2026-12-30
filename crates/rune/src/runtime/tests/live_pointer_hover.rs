@@ -34,6 +34,7 @@ fn live_only_pointer_move_over_virtual_list_updates_highlight_with_zero_rebuilds
 
     fn view(s: &App, _: &mut Cx<App>) -> El {
         s.views.set(s.views.get() + 1);
+        // A budgeted overscan fill would commit during the hover sequence even with no input.
         let list = col().key("rows").w_full().growth(crate::GrowthSpec::default()).virtual_rows(
             ROW_COUNT,
             ROW_H,
@@ -65,7 +66,7 @@ fn live_only_pointer_move_over_virtual_list_updates_highlight_with_zero_rebuilds
                     })
                     .child(text(format!("Row {i}")))
             },
-        );
+        ).virtual_fill(crate::VirtualFill::Eager);
         let highlight = el()
             .key("highlight")
             .absolute(0.0, 0.0)
@@ -82,9 +83,9 @@ fn live_only_pointer_move_over_virtual_list_updates_highlight_with_zero_rebuilds
                     .key("scroll")
                     .size(400.0, 420.0)
                     .scroll(ScrollSpec { stick_bottom: false })
-                    .child(list)
-                    .child(highlight),
+                    .child(list),
             )
+            .child(highlight)
     }
 
     let mut rt = Runtime::new(

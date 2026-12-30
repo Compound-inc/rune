@@ -9,6 +9,10 @@
 //!    and vertical destination rects stay 0.00 px invariant with zero horizontal resampling across
 //!    every frame (#6620).
 
+#[path = "support/paint.rs"]
+mod paint;
+
+use paint::presented;
 use rune::render::{KIND_GLYPH, KIND_IMAGE, KIND_LAYER, KIND_LAYER_END, KIND_RECT, unpack_fade};
 use rune::{Color, Cx, El, Env, FontSmoothing, GesturePhase, GrowthSpec, InlineImage, Pixels, Runtime, ScrollSpec, Spring, TextStyle, WheelEvent, col, el, row, text};
 
@@ -50,16 +54,14 @@ fn live_rect<S: 'static>(r: &Runtime<S>, key: &str) -> [f32; 4] {
 }
 
 fn glyph_tops<S: 'static>(r: &Runtime<S>) -> Vec<f32> {
-    r.instances
-        .iter()
+    presented(r)
         .filter(|i| i.params[1] == KIND_GLYPH)
         .map(|i| i.rect[1])
         .collect()
 }
 
 fn kind_rects<S: 'static>(r: &Runtime<S>, kind: f32) -> Vec<[f32; 4]> {
-    r.instances
-        .iter()
+    presented(r)
         .filter(|i| i.params[1] == kind)
         .map(|i| i.rect)
         .collect()
@@ -432,8 +434,7 @@ fn bottom_pinned_reversing_fold_and_empty_body_keep_zero_subpixel_drift() {
     let mut control = make();
     let y_px = live_rect(&active, "title")[1] * scale;
     let title_glyphs = |rt: &Runtime<EmptyFoldState>| -> Vec<([f32; 4], [f32; 4])> {
-        rt.instances
-            .iter()
+        presented(rt)
             .filter(|i| {
                 i.params[1] == KIND_GLYPH
                     && (y_px..y_px + 28.0 * scale).contains(&(i.rect[1] + i.rect[3] * 0.5))
@@ -537,7 +538,7 @@ fn shared_edge_fold_clip_never_bleeds_into_next_row() {
         let held_y_pt = live_rect(&r, "held")[1];
         let next_top_px = (held_y_pt * scale + 0.5).floor();
         let held_glyphs = |rt: &Runtime<ClipFoldState>| -> Vec<[f32; 4]> {
-            rt.instances.iter().filter(|i| is_held_glyph(i)).map(|i| i.rect).collect()
+            presented(rt).filter(|i| is_held_glyph(i)).map(|i| i.rect).collect()
         };
         let orig_held = held_glyphs(&r);
         assert_eq!(orig_held.len(), 4);
@@ -562,7 +563,7 @@ fn shared_edge_fold_clip_never_bleeds_into_next_row() {
             if (change_r[1] * scale - (change_r[1] * scale).round()).abs() > 1e-3 {
                 saw_fractional_change_top = true;
             }
-            for inst in r.instances.iter().filter(|i| is_fold_glyph(i)) {
+            for inst in presented(&r).filter(|i| is_fold_glyph(i)) {
                 let painted_bottom = (inst.rect[1] + inst.rect[3]).min(inst.clip[3]);
                 assert!(
                     painted_bottom <= next_top_px,
@@ -676,7 +677,7 @@ fn rounded_and_feathered_folds_preserve_interior_without_bleeding_shared_edge() 
         }
         let next_top_px = (live_rect(&r, "held")[1] * scale + 0.5).floor();
         let held_glyphs = |rt: &Runtime<StyledFoldState>| -> Vec<[f32; 4]> {
-            rt.instances.iter().filter(|i| is_held_glyph(i)).map(|i| i.rect).collect()
+            presented(rt).filter(|i| is_held_glyph(i)).map(|i| i.rect).collect()
         };
         let orig_held = held_glyphs(&r);
         assert_eq!(orig_held.len(), 4);
@@ -699,7 +700,7 @@ fn rounded_and_feathered_folds_preserve_interior_without_bleeding_shared_edge() 
                 );
                 let change_r = live_rect(&r, "change");
                 let actively_clipping = (change_r[3] - target_h).abs() > 1e-3;
-                let bg = r.instances.iter().find(|i| is_fold_bg(i)).expect("expected fold background rect");
+                let bg = presented(&r).find(|i| is_fold_bg(i)).expect("expected fold background rect");
                 assert!(
                     bg.rect[1] + bg.rect[3] <= next_top_px + 1e-4,
                     "scale={scale} feather={feather} round_r={round_r} {phase} frame {f}: fold bg bottom {} exceeded {next_top_px}",
@@ -712,7 +713,7 @@ fn rounded_and_feathered_folds_preserve_interior_without_bleeding_shared_edge() 
                     change_r[3] * scale
                 );
                 let mut layer_clips: Vec<f32> = Vec::new();
-                for inst in &r.instances {
+                for inst in presented(&r) {
                     if inst.params[1] == KIND_LAYER {
                         layer_clips.push(inst.clip[3]);
                         if feather > 0.0 && unpack_fade(inst.fade).0[3] > 0.0 {
@@ -731,7 +732,7 @@ fn rounded_and_feathered_folds_preserve_interior_without_bleeding_shared_edge() 
                         layer_clips.pop();
                         continue;
                     }
-                    if !is_fold_glyph(inst) {
+                    if !is_fold_glyph(&inst) {
                         continue;
                     }
                     let eff_clip_b = layer_clips.iter().copied().fold(inst.clip[3], f32::min);

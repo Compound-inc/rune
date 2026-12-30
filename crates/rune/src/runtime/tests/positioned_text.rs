@@ -115,8 +115,8 @@ fn drag_forward_backward_double_triple_shift_and_select_all() {
     assert_eq!(glyph_quad_count(&rt), 0);
     assert!(rt.instances.iter().any(|i| i.kind() == Some(crate::render::Kind::Rect)), "selection highlight painted");
 
-    // Backward drag over `"foo"` (`x = 67 -> 45`).
-    drag(&mut rt, (67.0, 27.0), (45.0, 27.0), 1.0);
+    // Begin the backward drag just past the selection edge (x = 68) to avoid dragging the selected text.
+    drag(&mut rt, (69.0, 27.0), (45.0, 27.0), 1.0);
     assert_eq!(rt.selected_text().as_deref(), Some("foo"));
     assert!(rt.selection().unwrap().backward());
 

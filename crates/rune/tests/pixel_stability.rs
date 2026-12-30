@@ -6,8 +6,12 @@
 //! 4. Detached `keep_on_screen` fold expand and collapse.
 //! 5. `motion_gate`'s `pixel-jitter` rule (zero-finding verification across real fold scenarios).
 
+#[path = "support/paint.rs"]
+mod paint;
+
+use paint::presented;
 use rune::motion_gate::{self, Run};
-use rune::render::{Instance, Kind};
+use rune::render::Kind;
 use rune::{Color, Cx, El, Env, GrowthSpec, Runtime, ScrollSpec, col, el, row, text};
 use rune_runtime::runtime::paint::{inh::quantize_px_f64, state::pixel_snap};
 use rune_runtime_paint::runtime::paint::build::scroll_pose::rigid::{
@@ -78,25 +82,6 @@ fn fold_view(s: &FoldState, _: &mut Cx<FoldState>) -> El {
             .scroll(ScrollSpec::stick_bottom())
             .child(stack),
     )
-}
-
-// Spatial offsets already include ancestor translations and pixel snapping. Only the
-// quad and its local clip move. The node clip is already in window pixels.
-fn presented<S: 'static>(rt: &Runtime<S>) -> impl Iterator<Item = Instance> + '_ {
-    let nodes = rt.spatial_nodes();
-    rt.instances.iter().copied().map(|mut quad| {
-        let id = quad.spatial_id();
-        if id != 0 {
-            let node = &nodes[usize::from(id)];
-            quad = quad.with_spatial_id(0);
-            quad.translate(node.offset[0], node.offset[1]);
-            for axis in 0..2 {
-                quad.clip[axis] = quad.clip[axis].max(node.clip[axis]);
-                quad.clip[axis + 2] = quad.clip[axis + 2].min(node.clip[axis + 2]);
-            }
-        }
-        quad
-    })
 }
 
 fn rect_for_fill<S: 'static>(rt: &Runtime<S>) -> [f32; 4] {
