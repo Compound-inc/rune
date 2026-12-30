@@ -357,7 +357,10 @@ mod unwind {
                             },
                             |_| text("fb").key("inner-fb"),
                         );
-                        assert_eq!(memo_stack_depths(), before);
+                        // Only a successful inner memo becomes a dependency of the outer region.
+                        let mut expected = before;
+                        expected.3 += usize::from(!s.should_panic);
+                        assert_eq!(memo_stack_depths(), expected);
                         assert!(rune_core::tracked::is_recording());
                         assert_eq!(cx.provided::<u32>().map(|p| *p), Some(10));
                         assert_eq!(provided::<u32>().map(|p| *p), Some(10));

@@ -506,9 +506,11 @@ fn keyboard_inset_read_resets_per_commit_and_replays_through_memo_and_relayout()
     assert!(!rt.core().app_handles_keyboard());
 
     // Direct reads latch for that commit, survive resize-only Relayout, and release when removed.
-    rt.update(|s, _| {
+    rt.update(|s, tx| {
         s.mode = Mode::Inset;
         s.tick += 1;
+        // A keyed root still exiting would force a rebuild on the next resize.
+        tx.instant();
     });
     rt.frame(1.0 / 60.0);
     assert!(rt.core().keyboard_inset_read());
