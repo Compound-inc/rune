@@ -70,6 +70,10 @@ fn runtime_snapshot_matches_cli_html_export_and_template_handoff() {
     let fragment = snap.to_fragment();
     assert_eq!(fragment.len(), snap.byte_len());
     assert!(fragment.starts_with("<style data-rune-static>"));
+    assert!(
+        snap.css.contains("style[data-rune-static]{display:none}"),
+        "inserting the fragment into the body must not turn its stylesheet into a visible flex box"
+    );
     assert!(fragment.contains("<main data-rune-static"));
     assert!(!fragment.contains("Invisible"));
 

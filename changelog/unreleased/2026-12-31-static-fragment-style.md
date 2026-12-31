@@ -1,0 +1,1 @@
+- A first-frame HTML snapshot placed in the page body no longer displays the stylesheet above the interface.

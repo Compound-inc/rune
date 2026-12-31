@@ -13,7 +13,16 @@ use super::ExportNode;
 /// its border inside its size. A text element (class `t`) holds inline runs (including styled
 /// spans nested inside inline links) instead. `img` uses `:where(img)` so its default
 /// `display:block` keeps `(0,1,0)` specificity and yields to generated `.a0{display:none}` rules.
-#[doc(hidden)] pub const BASE_CSS: &str = "[data-rune-static],[data-rune-static] *{box-sizing:border-box;display:flex;position:relative;margin:0;padding:0;min-width:0;border:0 solid transparent}[data-rune-static] a{color:inherit;text-decoration:none}[data-rune-static] .t *{display:inline;position:static}[data-rune-static] :where(img){display:block}:where([data-rune-static]) img{height:auto}[data-rune-static] svg{display:block;position:absolute;inset:0}";
+#[doc(hidden)] pub const BASE_CSS: &str = concat!(
+    "[data-rune-static],[data-rune-static] *{box-sizing:border-box;display:flex;position:relative;margin:0;padding:0;min-width:0;border:0 solid transparent}",
+    // A fragment can put its own stylesheet in the body, where the flex rule would show its text.
+    "style[data-rune-static]{display:none}",
+    "[data-rune-static] a{color:inherit;text-decoration:none}",
+    "[data-rune-static] .t *{display:inline;position:static}",
+    "[data-rune-static] :where(img){display:block}",
+    ":where([data-rune-static]) img{height:auto}",
+    "[data-rune-static] svg{display:block;position:absolute;inset:0}",
+);
 
 /// The value a property takes where a width sets nothing, matching `BASE_CSS`.
 fn initial(tag: &'static str, prop: &str) -> &'static str {
